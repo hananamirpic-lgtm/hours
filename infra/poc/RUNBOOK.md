@@ -526,13 +526,24 @@ This proves that a `CloudFront-Viewer-Address` value sent by a client is replace
 before it reaches the API. It works with the flag on or off (Caddy logs the request either way).
 Run it after the CloudFront update is **Deployed** and the Caddy config is loaded (12.4).
 
-1. **Turn on a temporary access log in Caddy.** Add `log { format json }` as the first line inside the
-   `:80 { ... }` block of `infra/poc/caddy/Caddyfile`, and recreate Caddy:
+1. **Turn on a temporary access log in Caddy.** Add a **multi-line** `log` block as the first lines inside
+   the `:80 { ... }` block of `infra/poc/caddy/Caddyfile`. The one-line form `log { format json }` is
+   **not valid** Caddyfile syntax: Caddy refuses to start and the site is down until the file is restored.
+   Validate the file before you recreate Caddy:
 
    ```bash
    cd /opt/hours
-   cp -p infra/poc/caddy/Caddyfile /tmp/Caddyfile.orig
-   nano infra/poc/caddy/Caddyfile
+   cp -pf infra/poc/caddy/Caddyfile /tmp/Caddyfile.orig
+   sed -i '0,/^:80 {$/s//:80 {\nlog {\nformat json\n}/' infra/poc/caddy/Caddyfile
+   grep -n -A5 '^:80 {' infra/poc/caddy/Caddyfile      # :80 {, log {, format json, }, encode gzip
+   docker run --rm -v /opt/hours/infra/poc/caddy:/etc/caddy caddy:2-alpine \
+     caddy validate --config /etc/caddy/Caddyfile        # must end with: Valid configuration
+   ```
+
+   Only if it says `Valid configuration`, recreate Caddy. If it does not, restore the file
+   (`cp -pf /tmp/Caddyfile.orig infra/poc/caddy/Caddyfile`) and do not touch Caddy:
+
+   ```bash
    docker compose -f docker-compose.yml -f infra/poc/docker-compose.prod.yml \
      --env-file infra/poc/.env.prod up -d --force-recreate --no-deps caddy
    ```
