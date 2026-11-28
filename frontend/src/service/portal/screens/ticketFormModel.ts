@@ -150,9 +150,20 @@ export interface PrefillSource {
   readonly locality?: { readonly id: string } | null;
 }
 
+/** How `initialValues` fills the form. */
+export interface PrefillOptions {
+  /**
+   * Whether the Phone number starts with the record's phone. Default true (the staff new-ticket page,
+   * R26.2). The resident portal passes false: its field starts empty and the resident types the contact
+   * number each time (R9.2).
+   */
+  readonly prefillPhone?: boolean;
+}
+
 /**
- * The values the form opens with: City, Apartment number and Phone number from the Customer_Record
- * (empty where the record holds none), and nothing else. No category is chosen and Urgent is off.
+ * The values the form opens with: City and Apartment number from the Customer_Record (empty where the
+ * record holds none), the Phone number from the record unless `options.prefillPhone` is false (then
+ * empty), and nothing else. No category is chosen and Urgent is off.
  *
  * While the settlement list is active (`settlements.required`), the City field is the settlement choice:
  * the customer's settlement is preselected when it is in the list, otherwise nothing is (R30.6), and the
@@ -161,13 +172,15 @@ export interface PrefillSource {
 export function initialValues(
   me: PrefillSource,
   settlements?: { readonly required: boolean; readonly localities: readonly FormLocality[] },
+  options: PrefillOptions = {},
 ): FormValues {
   const choice = settlements?.required === true;
+  const prefillPhone = options.prefillPhone ?? true;
   return {
     city: choice ? '' : (me.city ?? ''),
     ...(choice ? { localityId: prefillLocalityId(me.locality, settlements.localities) } : {}),
     apartment: me.apartment ?? '',
-    phone: me.phone,
+    phone: prefillPhone ? me.phone : '',
     categoryId: '',
     description: '',
     urgent: false,

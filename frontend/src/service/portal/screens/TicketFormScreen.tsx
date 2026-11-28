@@ -416,9 +416,10 @@ function TicketFormContainer({ config, me }: ContainerProps) {
   const queryClient = useQueryClient();
   const { announce, alert } = useAnnouncer();
 
-  // Prefilled once, when the form opens. Nothing here is reset by a failure.
+  // Prefilled once, when the form opens: city/settlement and apartment, but not the phone, which the
+  // resident types each time (R9.2). Nothing here is reset by a failure.
   const settlements = settlementChoice(config);
-  const [values, setValues] = useState<FormValues>(() => initialValues(me, settlements));
+  const [values, setValues] = useState<FormValues>(() => initialValues(me, settlements, { prefillPhone: false }));
   const [photo, setPhoto] = useState<File | null>(null);
   const [photoInputKey, setPhotoInputKey] = useState(0);
   const [serverErrors, setServerErrors] = useState<FieldErrors>({});

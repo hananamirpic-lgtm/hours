@@ -149,21 +149,34 @@ describe('categoryOptions', () => {
 });
 
 describe('initialValues', () => {
-  it('prefills city, apartment and phone from the record and nothing else', () => {
-    expect(initialValues({ city: 'Haifa', apartment: '12', phone: '0501234567' })).toEqual({
+  it('in the portal (prefillPhone false) prefills city and apartment, leaves the phone empty, and nothing else (R9.2)', () => {
+    expect(initialValues({ city: 'Haifa', apartment: '12', phone: '0501234567' }, undefined, { prefillPhone: false })).toEqual({
       city: 'Haifa',
       apartment: '12',
-      phone: '0501234567',
+      phone: '',
       categoryId: '',
       description: '',
       urgent: false,
     });
   });
+  it('by default (the staff page) still prefills the phone from the record', () => {
+    expect(initialValues({ city: 'Haifa', apartment: '12', phone: '0501234567' }).phone).toBe('0501234567');
+    expect(initialValues({ city: 'Haifa', apartment: '12', phone: '0501234567' }, undefined, {}).phone).toBe('0501234567');
+  });
   it('leaves city and apartment empty when the record holds none', () => {
-    const values = initialValues({ city: null, apartment: null, phone: '0501234567' });
+    const values = initialValues({ city: null, apartment: null, phone: '0501234567' }, undefined, { prefillPhone: false });
     expect(values.city).toBe('');
     expect(values.apartment).toBe('');
-    expect(values.phone).toBe('0501234567');
+    expect(values.phone).toBe('');
+  });
+  it('sends the empty phone as typed and shows the server invalid_phone beside the phone field, focused first', () => {
+    const values = initialValues({ city: 'Haifa', apartment: '12', phone: '0501234567' }, undefined, { prefillPhone: false });
+    const body = buildFormData({ ...values, categoryId: 'cat-1' }, null, SETTINGS);
+    expect(body.get('phone')).toBe('');
+    expect([...body.keys()].sort()).toEqual(['apartment', 'category_id', 'city', 'description', 'phone', 'urgent']);
+    const failure = failureFromError(new PortalApiError(422, 'invalid_phone', { phone: 'invalid_phone' }));
+    expect(failure).toEqual({ fieldErrors: { phone: 'invalid_phone' }, notice: null });
+    expect(focusTarget(failure.fieldErrors, SETTINGS.photo_upload_enabled)).toBe('phone');
   });
 });
 
@@ -539,15 +552,23 @@ describe('TicketForm markup', () => {
         expect(none).not.toContain(texts.portal.form.photoRemove);
       });
 
-      it('leaves Urgent unchecked and prefills only the three values', () => {
-        const html = renderForm(language, { values: initialValues({ city: 'Haifa', apartment: null, phone: '0501234567' }) });
+      it('leaves Urgent unchecked and the phone empty, and prefills only city and apartment', () => {
+        const html = renderForm(language, {
+          values: initialValues({ city: 'Haifa', apartment: null, phone: '0501234567' }, undefined, { prefillPhone: false }),
+        });
         expect(tagWithId(html, 'ticket-form-urgent')).toContain('type="checkbox"');
         expect(tagWithId(html, 'ticket-form-urgent')).not.toContain('checked');
         expect(tagWithId(html, 'ticket-form-city')).toContain('value="Haifa"');
         expect(tagWithId(html, 'ticket-form-apartment')).toContain('value=""');
-        expect(tagWithId(html, 'ticket-form-phone')).toContain('value="0501234567"');
-        expect(tagWithId(html, 'ticket-form-phone')).toContain('type="tel"');
-        expect(tagWithId(html, 'ticket-form-phone')).toContain('dir="ltr"');
+        const phone = tagWithId(html, 'ticket-form-phone');
+        expect(phone).toContain('value=""');
+        expect(phone).not.toContain('0501234567');
+        // The empty field keeps its type, direction, autocomplete hint and required state.
+        expect(phone).toContain('type="tel"');
+        expect(phone).toContain('dir="ltr"');
+        expect(phone).toContain('autoComplete="tel"');
+        expect(phone).toContain('aria-required="true"');
+        expect(html).toContain('<label for="ticket-form-phone">');
         expect(html).toMatch(/<textarea [^>]*>\s*<\/textarea>/);
       });
 
@@ -694,12 +715,14 @@ describe('TicketFormScreen markup', () => {
     );
   }
 
-  it('prefills from the record, applies the configuration and preselects nothing', () => {
+  it('prefills city and apartment from the record but not the phone, applies the configuration and preselects nothing', () => {
     const html = renderScreen('en', { config, me: ME });
     expect(html).toContain('<label for="ticket-form-city">Town');
     expect(tagWithId(html, 'ticket-form-city')).toContain('value="Haifa"');
     expect(tagWithId(html, 'ticket-form-apartment')).toContain('value=""');
-    expect(tagWithId(html, 'ticket-form-phone')).toContain('value="0501234567"');
+    expect(tagWithId(html, 'ticket-form-phone')).toContain('value=""');
+    expect(tagWithId(html, 'ticket-form-phone')).toContain('aria-required="true"');
+    expect(html).not.toContain(ME.phone);
     expect(tagWithId(html, 'ticket-form-description')).toContain('aria-required="true"');
     expect(html).not.toContain('type="file"');
     expect(html).toContain('<option value="" selected="">');
