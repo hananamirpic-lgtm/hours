@@ -477,7 +477,9 @@ def test_the_customer_detail_has_the_listed_fields_plus_the_settlement_and_the_l
         "description",
         "has_photo",
         "locality",
+        "cancellation_reason",
     }
+    assert detail["cancellation_reason"] is None
     assert set(listed) == {"ticket_number", "category", "created_date", "apartment", "status", "urgent"}
 
 
