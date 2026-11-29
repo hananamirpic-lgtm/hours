@@ -82,13 +82,40 @@ export const CONFIG_NAV: readonly ManagementNavEntry[] = [
   { to: '/tickets/settings/branding', labelKey: 'management.nav.branding', end: false },
 ];
 
+/**
+ * The way back to the Hours console home (R19.18). The console home is `/`, the console dashboard: the
+ * index route of the console tree, which `homePathFor` gives every console role. `end` keeps the entry
+ * from matching every path.
+ */
+export const BACK_TO_CONSOLE_ENTRY: ManagementNavEntry = {
+  to: '/',
+  labelKey: 'management.nav.backToConsole',
+  end: true,
+};
+
+/**
+ * True when the management layout shows the link back to the Hours console: only for the roles that have
+ * the console and see its tickets entry, the administrator and the operations administrator (the same
+ * predicate as `consoleNavItems`). A technician has no console, every Hours route sends them back to the
+ * tickets, so a technician gets no such link (R19.18).
+ */
+export function showsBackToConsole(role: UserRole | undefined): boolean {
+  return isConfigStaffRole(role);
+}
+
 export interface ManagementNav {
+  /** The link back to the Hours console, above the ticket entries. Empty for a technician. */
+  readonly back: readonly ManagementNavEntry[];
   readonly main: readonly ManagementNavEntry[];
   /** Empty for a technician. */
   readonly configuration: readonly ManagementNavEntry[];
 }
 
-/** The navigation for a role. A technician gets no configuration entry. */
+/** The navigation for a role. A technician gets no link back to the console and no configuration entry. */
 export function managementNav(role: UserRole | undefined): ManagementNav {
-  return { main: TICKET_NAV, configuration: isConfigStaffRole(role) ? CONFIG_NAV : [] };
+  return {
+    back: showsBackToConsole(role) ? [BACK_TO_CONSOLE_ENTRY] : [],
+    main: TICKET_NAV,
+    configuration: isConfigStaffRole(role) ? CONFIG_NAV : [],
+  };
 }

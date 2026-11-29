@@ -421,6 +421,7 @@ Management screens are used by staff on a desktop and do not have a mobile scree
 - [ ] While figures load, "Loading…" is announced. A failed load reads "Could not load the figures." at once.
 - [ ] **Polling.** Leave the page for 30 seconds: the figures refresh with no change to focus or scroll (D7). With the tab in the background nothing is requested (check in developer tools, Network). On returning to the tab the figures refresh at once. If the refresh fails, the old figures stay and "These figures are not current" is shown.
 - [ ] Each "Show tickets" link goes to the ticket list with the matching filter.
+- [ ] **Back to Hours** (task 30.26, R19.18). Signed in as admin and as operations_admin, the first entry of the sidebar, above "Dashboard" and set apart by a line, is the link "Back to Hours" / "חזרה למערכת השעות", in a list named "Hours system" / "מערכת השעות" inside the "Service ticket navigation" landmark. It is reachable with Tab, its name is read, Enter opens the Hours console dashboard (`/`), and on a phone-sized view it closes the menu drawer like the other entries. Signed in as a technician, the link is absent.
 
 ### M2. Ticket list (`/tickets/list`)
 

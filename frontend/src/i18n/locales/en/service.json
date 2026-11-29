@@ -199,7 +199,9 @@
       "signOut": "Sign out",
       "localities": "Settlements",
       "parts": "Replaceable parts",
-      "branding": "Branding"
+      "branding": "Branding",
+      "backToConsole": "Back to Hours",
+      "backToConsoleLabel": "Hours system"
     },
     "common": {
       "loading": "Loading…",

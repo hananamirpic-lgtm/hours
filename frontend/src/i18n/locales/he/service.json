@@ -199,7 +199,9 @@
       "signOut": "התנתקות",
       "localities": "ישובים",
       "parts": "חלקים להחלפה",
-      "branding": "לוגו ושם החברה"
+      "branding": "לוגו ושם החברה",
+      "backToConsole": "חזרה למערכת השעות",
+      "backToConsoleLabel": "מערכת השעות"
     },
     "common": {
       "loading": "טוען…",

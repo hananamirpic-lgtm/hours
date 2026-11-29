@@ -4,8 +4,9 @@
  * layout, the mobile drawer and right-to-left mirroring come from the same stylesheet.
  *
  * Configuration entries (categories, settlements, parts, labels, options, branding) are listed only for Config_Staff (R19.1); a
- * technician's navigation has the four ticket entries and nothing else. The entries come from
- * `managementNav`, which is tested.
+ * technician's navigation has the four ticket entries and nothing else. Above the ticket entries, the roles
+ * that have the Hours console get a link back to its home (R19.18); a technician has no console and no such
+ * link. The entries come from `managementNav`, which is tested.
  */
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -79,6 +80,11 @@ export function ManagementLayout() {
       <aside className={navOpen ? 'shell__nav shell__nav--open' : 'shell__nav'}>
         <div className="shell__brand">{t('management.title')}</div>
         <nav aria-label={t('management.nav.label')}>
+          {nav.back.length > 0 ? (
+            <div className="nav-back">
+              <NavEntries entries={nav.back} onNavigate={closeMenu} label={t('management.nav.backToConsoleLabel')} />
+            </div>
+          ) : null}
           <NavEntries entries={nav.main} onNavigate={closeMenu} />
           {nav.configuration.length > 0 ? (
             <>
