@@ -98,6 +98,7 @@ function formProps(language: PortalLanguage, overrides: Partial<TicketFormProps>
     onChange: noop,
     onPhotoChange: noop,
     onSubmit: noop,
+    onSubmitAnother: noop,
     onFocusField: noop,
     ...overrides,
   };

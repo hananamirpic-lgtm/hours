@@ -26,6 +26,9 @@ import { useFormConfig } from '../PortalBranding';
 import { directionOf, getLanguage, usePortalTranslation } from '../portalI18n';
 import { portalKeys } from '../session';
 import {
+  ANOTHER_BUTTON_NAME,
+  ANOTHER_BUTTON_VALUE,
+  ANOTHER_SENT_ID,
   CONFIRMATION_PATH,
   NOTICE_ID,
   PHOTO_ACCEPT,
@@ -50,12 +53,16 @@ import {
   noticeTexts,
   resolveLabels,
   shownErrors,
+  splitAroundNumber,
+  submitLabelKeys,
+  valuesForAnotherTicket,
   withoutFieldError,
   type CategoryOption,
   type FormNotice,
   type FormValues,
   type PrefillSource,
   type ResolvedLabels,
+  type SubmitAction,
   type TextRef,
 } from './ticketFormModel';
 import { SettlementControl } from './SettlementField';
@@ -78,6 +85,10 @@ export interface TicketFormProps {
   /** A message that belongs to no field (server error, rate limit, numbers exhausted), or null. */
   readonly notice: FormNotice | null;
   readonly pending: boolean;
+  /** Which submit button is pending; only that one shows the pending text. Default: the primary button. */
+  readonly pendingAction?: SubmitAction;
+  /** The number of the ticket just sent with "report another fault"; shows the success message above the form. */
+  readonly sentNumber?: number | null;
   readonly categories: readonly CategoryOption[];
   readonly labels: ResolvedLabels;
   readonly settings: FormSettings;
@@ -89,6 +100,8 @@ export interface TicketFormProps {
   readonly onChange: (patch: Partial<FormValues>) => void;
   readonly onPhotoChange: (file: File | null) => void;
   readonly onSubmit: () => void;
+  /** The second submit button: send this ticket and stay on the form for another fault at the same apartment. */
+  readonly onSubmitAnother: () => void;
   /** Called by a link of the error summary: move focus to that field. */
   readonly onFocusField: (field: string) => void;
 }
@@ -139,6 +152,8 @@ export function TicketForm({
   fieldErrors,
   notice,
   pending,
+  pendingAction = 'submit',
+  sentNumber = null,
   categories,
   labels,
   settings,
@@ -148,6 +163,7 @@ export function TicketForm({
   onChange,
   onPhotoChange,
   onSubmit,
+  onSubmitAnother,
   onFocusField,
 }: TicketFormProps) {
   const { t, i18n } = usePortalTranslation();
@@ -173,9 +189,19 @@ export function TicketForm({
 
   const summary = errorSummaryItems(fieldErrors, photoEnabled);
   const inForm = new Set<string>(fieldOrder(photoEnabled));
+  const buttonKeys = submitLabelKeys(pending, pendingAction);
+  const sentSentence =
+    sentNumber === null ? null : splitAroundNumber((slot) => String(t('portal.form.anotherSent', { number: slot })));
 
   return (
     <>
+      {sentSentence !== null && (
+        <p id={ANOTHER_SENT_ID} role="status" className="portal-notice portal-notice--success">
+          {sentSentence.before}
+          <bdi dir="ltr">{sentNumber}</bdi>
+          {sentSentence.after}
+        </p>
+      )}
       <p>{t('portal.form.intro')}</p>
       <p className="portal-hint">{t('portal.form.requiredNote')}</p>
       {summary.length > 0 && (
@@ -374,7 +400,21 @@ export function TicketForm({
 
         <div className="portal-form-actions">
           <button type="submit" className="portal-button" disabled={pending}>
-            {pending ? t('portal.form.submitting') : t('portal.form.submit')}
+            {t(buttonKeys.submit)}
+          </button>
+          {/* A second submit button with its own handler: Enter in a field still presses the first one. */}
+          <button
+            type="submit"
+            name={ANOTHER_BUTTON_NAME}
+            value={ANOTHER_BUTTON_VALUE}
+            className="portal-button portal-button--quiet"
+            disabled={pending}
+            onClick={(event) => {
+              event.preventDefault();
+              onSubmitAnother();
+            }}
+          >
+            {t(buttonKeys.another)}
           </button>
           <Link to="/" className="portal-button portal-button--quiet">
             {t('portal.form.cancel')}
@@ -425,6 +465,9 @@ function TicketFormContainer({ config, me }: ContainerProps) {
   const [serverErrors, setServerErrors] = useState<FieldErrors>({});
   const [notice, setNotice] = useState<FormNotice | null>(null);
   const [pending, setPending] = useState(false);
+  const [pendingAction, setPendingAction] = useState<SubmitAction>('submit');
+  // The number of the ticket just sent with "report another fault"; cleared by the next submit.
+  const [sentNumber, setSentNumber] = useState<number | null>(null);
   const [focusRequest, setFocusRequest] = useState(0);
   const inFlight = useRef(false);
   const mounted = useRef(true);
@@ -476,16 +519,31 @@ function TicketFormContainer({ config, me }: ContainerProps) {
     document.getElementById(fieldId(field))?.focus();
   };
 
-  const onSubmit = (): void => {
+  // One request per press, for either button. `action` says what happens after the ticket exists:
+  // 'submit' goes to the confirmation; 'another' keeps the place, apartment and phone and starts a new fault.
+  const send = (action: SubmitAction): void => {
     if (inFlight.current) return;
     inFlight.current = true;
+    setPendingAction(action);
     setPending(true);
     setNotice(null);
     setServerErrors({});
+    setSentNumber(null);
     void (async () => {
       try {
         const ticketNumber = await createTicket(buildFormData(values, photo, config.settings, settlements.required));
         void queryClient.invalidateQueries({ queryKey: ticketKeys.all });
+        if (action === 'another') {
+          announce(String(i18n.t('portal.form.anotherSent', { number: ticketNumber })));
+          if (mounted.current) {
+            setValues(valuesForAnotherTicket(values));
+            setPhoto(null);
+            setPhotoInputKey((key) => key + 1);
+            setSentNumber(ticketNumber);
+            document.getElementById(fieldId('category_id'))?.focus();
+          }
+          return;
+        }
         announce(String(i18n.t('a11y.live.ticketSubmitted', { number: ticketNumber })));
         if (mounted.current) navigate(CONFIRMATION_PATH, { replace: true, state: confirmationState(ticketNumber) });
       } catch (error) {
@@ -518,6 +576,8 @@ function TicketFormContainer({ config, me }: ContainerProps) {
       fieldErrors={shownErrors(serverErrors, photo, config.settings.photo_upload_enabled)}
       notice={notice}
       pending={pending}
+      pendingAction={pendingAction}
+      sentNumber={sentNumber}
       categories={categories}
       labels={labels}
       settings={config.settings}
@@ -526,7 +586,8 @@ function TicketFormContainer({ config, me }: ContainerProps) {
       photoInputKey={photoInputKey}
       onChange={onChange}
       onPhotoChange={onPhotoChange}
-      onSubmit={onSubmit}
+      onSubmit={() => send('submit')}
+      onSubmitAnother={() => send('another')}
       onFocusField={onFocusField}
     />
   );

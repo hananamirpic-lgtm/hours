@@ -345,6 +345,46 @@ export function shownErrors(serverErrors: FieldErrors, photo: { readonly size: n
   return clientCode === null ? serverErrors : { photo: clientCode, ...serverErrors };
 }
 
+// --- "report another fault for this apartment" (task 30.20; R9, R23) --------------------------------
+
+/** Which submit button was pressed: the usual one (goes to the confirmation) or the "another fault" one (stays). */
+export type SubmitAction = 'submit' | 'another';
+
+/** The `name` and `value` of the second submit button. The primary button has no name, so Enter keeps using it. */
+export const ANOTHER_BUTTON_NAME = 'intent';
+export const ANOTHER_BUTTON_VALUE = 'another';
+
+/** The id of the success message shown above the form after "report another fault". */
+export const ANOTHER_SENT_ID = 'ticket-form-another-sent';
+
+/**
+ * The values the form keeps after a ticket was sent with "report another fault for this apartment": the
+ * place (settlement id or city), the apartment and the phone exactly as typed. The category, the
+ * description and Urgent start again; the photo is cleared by the caller.
+ */
+export function valuesForAnotherTicket(values: FormValues): FormValues {
+  return {
+    city: values.city,
+    ...(values.localityId !== undefined ? { localityId: values.localityId } : {}),
+    apartment: values.apartment,
+    phone: values.phone,
+    categoryId: '',
+    description: '',
+    urgent: false,
+  };
+}
+
+/**
+ * The text key of each submit button. While a request is pending only the pressed button shows the
+ * pending text; the other keeps its own label (both are disabled by the caller).
+ */
+export function submitLabelKeys(pending: boolean, pressed: SubmitAction): { submit: string; another: string } {
+  return {
+    submit: pending && pressed === 'submit' ? 'portal.form.submitting' : 'portal.form.submit',
+    another: pending && pressed === 'another' ? 'portal.form.submitting' : 'portal.form.submitAnother',
+  };
+}
+
 // --- confirmation ----------------------------------------------------------------------------------
 
 /** The router state the form passes to the confirmation route. */

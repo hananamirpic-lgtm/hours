@@ -35,7 +35,9 @@ import {
   resolveLabels,
   shownErrors,
   splitAroundNumber,
+  submitLabelKeys,
   ticketNumberFromState,
+  valuesForAnotherTicket,
   withoutFieldError,
   type FormValues,
 } from './ticketFormModel';
@@ -75,6 +77,7 @@ function formProps(language: PortalLanguage, overrides: Partial<TicketFormProps>
     onChange: () => undefined,
     onPhotoChange: () => undefined,
     onSubmit: () => undefined,
+    onSubmitAnother: () => undefined,
     onFocusField: () => undefined,
     ...overrides,
   };
@@ -389,15 +392,78 @@ describe('confirmation state', () => {
   });
 });
 
+// --- model: report another fault for the same apartment (task 30.20) --------------------------------
+
+describe('valuesForAnotherTicket', () => {
+  const filled: FormValues = {
+    city: 'Haifa',
+    apartment: ' 12b ',
+    phone: '050-123 4567',
+    categoryId: 'cat-1',
+    description: 'Leak under the sink',
+    urgent: true,
+  };
+  it('keeps the city, the apartment and the phone exactly as typed and clears the rest', () => {
+    expect(valuesForAnotherTicket(filled)).toEqual({
+      city: 'Haifa',
+      apartment: ' 12b ',
+      phone: '050-123 4567',
+      categoryId: '',
+      description: '',
+      urgent: false,
+    });
+  });
+  it('keeps the settlement id while the settlement list is active, and adds none when there was none', () => {
+    expect(valuesForAnotherTicket({ ...filled, city: '', localityId: 'loc-7' })).toEqual({
+      city: '',
+      localityId: 'loc-7',
+      apartment: ' 12b ',
+      phone: '050-123 4567',
+      categoryId: '',
+      description: '',
+      urgent: false,
+    });
+    expect('localityId' in valuesForAnotherTicket(filled)).toBe(false);
+  });
+  it('does not change the values it was given', () => {
+    const copy = { ...filled };
+    valuesForAnotherTicket(filled);
+    expect(filled).toEqual(copy);
+  });
+  it('builds the same single multipart body shape for the next ticket', () => {
+    const next = { ...valuesForAnotherTicket(filled), categoryId: 'cat-2', description: 'Light' };
+    const body = buildFormData(next, null, SETTINGS);
+    expect(body.get('city')).toBe('Haifa');
+    expect(body.get('phone')).toBe('050-123 4567');
+    expect(body.get('category_id')).toBe('cat-2');
+    expect(body.get('urgent')).toBe('false');
+    expect(body.has('photo')).toBe(false);
+  });
+});
+
+describe('submitLabelKeys', () => {
+  it('shows the pending text on the pressed button only', () => {
+    expect(submitLabelKeys(false, 'submit')).toEqual({ submit: 'portal.form.submit', another: 'portal.form.submitAnother' });
+    expect(submitLabelKeys(true, 'submit')).toEqual({ submit: 'portal.form.submitting', another: 'portal.form.submitAnother' });
+    expect(submitLabelKeys(true, 'another')).toEqual({ submit: 'portal.form.submit', another: 'portal.form.submitting' });
+  });
+});
+
 // --- locale keys -----------------------------------------------------------------------------------
 
 describe('service locale keys of the form and the confirmation', () => {
+  it('has the texts of the second submit button, exactly, in both languages', () => {
+    expect(heService.portal.form.submitAnother).toBe('שליחת הקריאה ופתיחת תקלה נוספת על דירה זאת');
+    expect(enService.portal.form.submitAnother).toBe('Submit and report another fault for this apartment');
+    expect(heService.portal.form.anotherSent).toBe('קריאה מספר {{number}} נשלחה. אפשר לפתוח קריאה נוספת לאותה דירה.');
+    expect(enService.portal.form.anotherSent).toBe('Ticket {{number}} was sent. You can report another fault for the same apartment.');
+  });
   it('covers every text the form and the confirmation use', () => {
     const merged = i18nFor('en');
     const used = [
       'portal.form.title', 'portal.form.intro', 'portal.form.requiredNote', 'portal.form.categoryPlaceholder', 'portal.form.photoHint',
       'portal.form.photoSelected', 'portal.form.photoRemove', 'portal.form.photoPreviewAlt', 'portal.form.urgentHelp',
-      'portal.form.errorSummary', 'portal.form.submit', 'portal.form.submitting', 'portal.form.cancel', 'portal.form.submitFailed',
+      'portal.form.errorSummary', 'portal.form.submit', 'portal.form.submitting', 'portal.form.submitAnother', 'portal.form.anotherSent', 'portal.form.cancel', 'portal.form.submitFailed',
       'portal.form.loadError', 'portal.form.retry', 'portal.confirmation.title', 'portal.confirmation.message',
       'portal.confirmation.toList', 'portal.confirmation.neutralTitle', 'portal.confirmation.neutralMessage',
       'a11y.required', 'a11y.optional', 'a11y.errorPrefix', 'a11y.live.ticketSubmitted', 'portal.loading',
@@ -639,6 +705,44 @@ describe('TicketForm markup', () => {
         expect(busyTag).toContain('disabled');
         expect(busy).toContain(`>${texts.portal.form.submitting}</button>`);
         expect(busy).toContain('aria-busy="true"');
+      });
+
+      it('has a second submit button with its own name next to the first, and Enter keeps the first (task 30.20)', () => {
+        const html = renderForm(language);
+        const buttons = html.match(/<button type="submit"[^>]*>[^<]*<\/button>/g) ?? [];
+        expect(buttons).toHaveLength(2);
+        // The primary button comes first and has no name, so implicit submission uses it.
+        expect(buttons[0]).not.toContain('name=');
+        expect(buttons[0]).toContain(`>${texts.portal.form.submit}</button>`);
+        expect(buttons[1]).toContain('name="intent" value="another"');
+        expect(buttons[1]).toContain(`>${texts.portal.form.submitAnother}</button>`);
+        expect(html.match(/<h1[ >]/g)).toHaveLength(1);
+        // No duplicate ids anywhere in the markup.
+        const ids = html.match(/\bid="[^"]+"/g) ?? [];
+        expect(new Set(ids).size).toBe(ids.length);
+      });
+
+      it('disables both buttons while pending and shows the pending text on the pressed one only', () => {
+        const another = renderForm(language, { pending: true, pendingAction: 'another' });
+        const anotherButtons = another.match(/<button type="submit"[^>]*>[^<]*<\/button>/g) ?? [];
+        expect(anotherButtons[0]).toContain('disabled');
+        expect(anotherButtons[1]).toContain('disabled');
+        expect(anotherButtons[0]).toContain(`>${texts.portal.form.submit}</button>`);
+        expect(anotherButtons[1]).toContain(`>${texts.portal.form.submitting}</button>`);
+        const primary = renderForm(language, { pending: true, pendingAction: 'submit' });
+        const primaryButtons = primary.match(/<button type="submit"[^>]*>[^<]*<\/button>/g) ?? [];
+        expect(primaryButtons[0]).toContain(`>${texts.portal.form.submitting}</button>`);
+        expect(primaryButtons[1]).toContain('disabled');
+        expect(primaryButtons[1]).toContain(`>${texts.portal.form.submitAnother}</button>`);
+      });
+
+      it('shows the success message with the number above the form, as a status, only after "another fault"', () => {
+        expect(renderForm(language)).not.toContain('id="ticket-form-another-sent"');
+        const html = renderForm(language, { sentNumber: 1042 });
+        const sentence = splitAroundNumber((slot) => texts.portal.form.anotherSent.replace('{{number}}', slot));
+        expect(html).toContain(`<p id="ticket-form-another-sent" role="status" class="portal-notice portal-notice--success">`);
+        expect(html).toContain(`${sentence.before}<bdi dir="ltr">1042</bdi>${sentence.after}`);
+        expect(html.indexOf('ticket-form-another-sent')).toBeLessThan(html.indexOf('<form'));
       });
 
       it('offers a cancel link to the list', () => {

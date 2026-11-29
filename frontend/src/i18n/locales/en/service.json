@@ -105,6 +105,8 @@
       "errorSummary": "Correct the fields marked in the form.",
       "submit": "Send ticket",
       "submitting": "Sending…",
+      "submitAnother": "Submit and report another fault for this apartment",
+      "anotherSent": "Ticket {{number}} was sent. You can report another fault for the same apartment.",
       "cancel": "Cancel and return to the list",
       "submitFailed": "We could not confirm that the ticket was sent. Check your ticket list before you send it again.",
       "loadError": "Could not load the form right now.",
