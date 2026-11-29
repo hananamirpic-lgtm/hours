@@ -46,3 +46,15 @@ export interface BrandingChange {
   readonly removeName?: boolean;
   readonly removeLogo?: boolean;
 }
+
+/** `notify_mode`: an e-mail for every new ticket, or for an urgent one only (R32.1). */
+export type NotifyMode = 'all' | 'urgent';
+
+/**
+ * `NotificationSettings`: the 0 to 3 recipient addresses (trimmed, lower-cased, without duplicates, as the server
+ * stores them) and the mode. Both members are required on `PUT` (R32.2, R32.3).
+ */
+export interface NotificationSettings {
+  readonly notify_emails: readonly string[];
+  readonly notify_mode: NotifyMode;
+}

@@ -48,6 +48,7 @@ import { DashboardPage as TicketDashboardPage } from '@/service/management/pages
 import { LabelsPage } from '@/service/management/pages/LabelsPage';
 import { LocalitiesPage } from '@/service/management/pages/LocalitiesPage';
 import { NewTicketPage } from '@/service/management/pages/NewTicketPage';
+import { NotificationsPage } from '@/service/management/pages/NotificationsPage';
 import { OptionsPage } from '@/service/management/pages/OptionsPage';
 import { PartsPage } from '@/service/management/pages/PartsPage';
 import { ReportsPage as TicketReportsPage } from '@/service/management/pages/ReportsPage';
@@ -160,6 +161,14 @@ export default function App() {
           element={
             <RequireConfigStaff>
               <BrandingPage />
+            </RequireConfigStaff>
+          }
+        />
+        <Route
+          path="settings/notifications"
+          element={
+            <RequireConfigStaff>
+              <NotificationsPage />
             </RequireConfigStaff>
           }
         />

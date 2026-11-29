@@ -2,7 +2,7 @@
 
 This checklist is for a person who tests the service ticket portal and the ticket management screens by hand. You do not need to read code. It covers what the automated scan (axe, task 25.2) cannot judge: screen reader use, keyboard use, real colour contrast, 200 % text size in real browsers, and touch target size.
 
-Requirements covered: R23.1 to R23.15, R8.9 (layout from 320 px), R12.5 and R17.5 (polling), and for the round-two screens R28.3, R28.4, R28.7 (branding header), R29.4 and R29.5 (Resolve form), R30.8 (settlement dialog) and R31.6 (Excel export). The target is Israeli standard IS 5568 (WCAG 2.0) level AA. This pass is a self-check. It is not a formal conformance audit.
+Requirements covered: R23.1 to R23.15, R8.9 (layout from 320 px), R12.5 and R17.5 (polling), and for the round-two screens R28.3, R28.4, R28.7 (branding header), R29.4 and R29.5 (Resolve form), R30.8 (settlement dialog), R31.6 (Excel export) and R32.9 (notification settings). The target is Israeli standard IS 5568 (WCAG 2.0) level AA. This pass is a self-check. It is not a formal conformance audit.
 
 ## 1. Before you start
 
@@ -12,7 +12,7 @@ Requirements covered: R23.1 to R23.15, R8.9 (layout from 320 px), R12.5 and R17.
 - [ ] The feature flag is **on**: `SERVICE_TICKETS_ENABLED=true` in the environment of that build. Check: `/api/features` returns `service_tickets: true`, and `/service` shows the sign-in screen (with the flag off it shows the "service unavailable" page instead).
 - [ ] `SERVICE_ACCESSIBILITY_CONTACT` is set (a flag-on deploy needs it for its pre-flight check). The portal does not display it (task 30.19), so its value does not affect any check below.
 - [ ] At least one **category** is active (otherwise the ticket form cannot be completed).
-- [ ] **Round-two data** is entered, so the screens of sections 4 (P4s, P4b) and 5 (M3r, M3p, M5e, M8 to M11) have something to show:
+- [ ] **Round-two data** is entered, so the screens of sections 4 (P4s, P4b) and 5 (M3r, M3p, M5e, M8 to M12) have something to show:
   - [ ] At least **three active settlements** (Settings, Settlements / הגדרות, ישובים), one with a long name and one whose name contains a quote or an ampersand. With no settlement the City field stays free text and P4s cannot be run.
   - [ ] At least **three active replaceable parts** (Settings, Replaceable parts / חלקים להחלפה) and one inactive part.
   - [ ] **Branding** (Settings, Branding / לוגו ושם החברה) with a company name and a logo. For P4b also prepare three states: name and logo, name only, logo only, and a state with neither. A test name such as `<b>Test</b> & Co` shows whether markup is shown as plain text.
@@ -93,6 +93,7 @@ Portal screens are under `/service`. Management screens are under `/tickets`.
 | M9 | Settlements | `/tickets/settings/localities` | "System settings", "Settlements" / "ישובים". |
 | M10 | Replaceable parts | `/tickets/settings/parts` | "System settings", "Replaceable parts" / "חלקים להחלפה". |
 | M11 | Branding (with file upload) | `/tickets/settings/branding` | "System settings", "Branding" / "לוגו ושם החברה". |
+| M12 | Notifications (e-mail for new tickets) | `/tickets/settings/notifications` | "System settings", "Notifications" / "התראות במייל". |
 
 ---
 
@@ -507,7 +508,7 @@ Common: A, C, C5, D8, E, F6, G, H, I. Requirements R13.11 to R13.15, R23.12. Run
 
 ### M6. Categories, field labels, form options (`/tickets/settings/...`)
 
-- [ ] Navigation: under "System settings" / "הגדרות המערכת" the entries "Issue categories", "Field labels", "Form options", "Settlements", "Replaceable parts" and "Branding" are present for admin and operations_admin only, and absent for a technician. The three newer pages are checked in M9 to M11.
+- [ ] Navigation: under "System settings" / "הגדרות המערכת" the entries "Issue categories", "Field labels", "Form options", "Settlements", "Replaceable parts", "Branding" and "Notifications" are present for admin and operations_admin only, and absent for a technician. The four newer pages are checked in M9 to M12.
 - [ ] **Categories** (`/tickets/settings/categories`): table of categories with Hebrew name, English name and state (Active / Inactive) as text. "Add category" opens a dialog (C5) with labeled fields "Name in Hebrew", "Name in English" and the hint "1 to 60 characters". Deactivate, reactivate and delete buttons are read with the category name. The delete dialog names the category. The result text ("The category was saved.", "The category was deactivated, not deleted, because tickets use it.", and so on) is read as a status message. Try to deactivate the last active category: the error "The last active category cannot be deactivated or deleted…" is read at once.
 - [ ] **Field labels** (`/tickets/settings/labels`): each field has a label and the two inputs "Label in Hebrew" / "Label in English" with the hint "1 to 60 characters". Saving reads "The labels were saved.". An invalid value shows an error linked to its field.
 - [ ] **Form options** (`/tickets/settings/options`): the two checkboxes ("The issue description is required", "Allow a photo on a ticket") have labels and can be toggled with Space. The help text is read. Saving reads "The settings were saved.". After you change "The issue description is required", open the portal form (P4) and check that "(required)" appears or disappears on the Description label.
@@ -571,6 +572,20 @@ Common: A, C, D8, E, F, G (informative), H, I. Requirements R28.1, R28.2.
 - [ ] "Remove the logo" / "הסרת הלוגו" and "Remove the name" / "הסרת השם" are buttons with clear names. After pressing one, the text "The logo will be removed when you save." / "הלוגו יוסר בעת השמירה." (or the name equivalent) is shown and read, and "Keep the current logo" / "השארת הלוגו הנוכחי" undoes it.
 - [ ] Saving with no change reads "There are no changes to save." Saving reads "The branding was saved." / "הלוגו והשם נשמרו." as a status message. After saving, open P4b to confirm the header.
 
+### M12. Notifications (`/tickets/settings/notifications`)
+
+Common: A, C, D8, E, F, G (informative), H, I. Requirement R32.9.
+
+- [ ] Entry "Notifications" / "התראות במייל" under "System settings", for admin and operations_admin only. A technician sees no entry and the "not available" screen at the address.
+- [ ] `h1` "Notifications" / "התראות במייל". The page loads with the stored addresses in the first inputs and the stored mode chosen. "Loading…" is read while it loads, and a load error is read with a retry button.
+- [ ] **Address group.** The three inputs are inside a group named "E-mail addresses" / "כתובות דוא״ל" (the screen reader reads the group name and its hint "Up to 3 addresses…" when focus enters it). Each input has a visible label read on focus: "E-mail address 1" to "E-mail address 3" / "כתובת דוא״ל 1" to "3". Each is announced as an e-mail edit field. The text is typed left to right in the Hebrew screen too, and an address is read letter by letter, not reordered (E).
+- [ ] The inputs do not offer saved browser addresses (autocomplete off), a phone keyboard shows the e-mail layout, and typing stops at 254 characters.
+- [ ] **Mode group.** The two options are a radio group named "Send an e-mail for" / "שליחת דוא״ל על", with the options "Every new ticket" / "כל קריאה חדשה" and "Urgent tickets only" / "קריאות דחופות בלבד". The arrow keys move between them, the chosen one is announced as selected, and the choice is not shown by colour alone (I). Each has a target of at least 44 px (G7).
+- [ ] The help line "Nothing is sent while no address is entered. The residents' phone numbers and names are never included in the e-mail." is read after the controls, and again as the description of the Save button.
+- [ ] **Saving.** One press sends one request: the button is disabled and reads "Saving…" / "שומר…" and a second press does nothing. Saving reads "The notification settings were saved." / "הגדרות ההתראות נשמרו." as a status message. An address typed in capitals or with spaces comes back trimmed and in lower case, and a repeated address shows once. Clearing all three inputs and saving is accepted (the e-mail is off).
+- [ ] **Errors.** Enter `not-an-address` and save: the message "Error: Enter a valid e-mail address, for example name@example.com." appears once under the group, is read at once, the filled inputs are announced as invalid and are described by the message, and focus moves to the first of them. Enter 4 different addresses: "Error: Enter at most 3 e-mail addresses." in the same way. The typed text stays. Typing in an input removes the message. The message is not shown by colour alone (I), and a refusal of the whole form (server down) is read as an alert.
+- [ ] 200 % text size (F): the three inputs and the radio options stay readable and nothing overlaps or is cut; the form is one column at 320 px.
+
 ---
 
 ## 6. Management and portal: shared checks to repeat on every screen above
@@ -624,6 +639,7 @@ For quick reference, the matrix below shows which common procedures apply to whi
 | R23.15 30 s reload keeps focus, scroll, input; announce only changed status | D6, D7, P3, M1 |
 | R28.3, R28.4, R28.7 branding header: logo alt text equals the company name, nothing rendered when unset, name as plain text | P4b, M11 |
 | R28.1, R28.2 Branding screen and logo upload | M11 |
+| R32.9 Notifications screen (addresses, mode, errors at the group) | M12 |
 | R29.4, R29.5 Resolve form, parts selection dialog, `?resolve=1` from the list | M3r, M3p, M2 |
 | R13.12 to R13.15 staff cancel with a reason, and the resident sees the reason | M3c, P6 |
 | R29.6, R30.1 Replaceable parts and Settlements screens | M9, M10 |
@@ -648,7 +664,7 @@ The automated scan (`npm run test:a11y` from `frontend/`, task 25.2) must pass b
 - **N6. Management screens.** Management has no target size or mobile screen reader requirement in R23. Items G7 and the Management part of B are informative.
 - **N7. Browsers.** Items marked [all browsers] (F) and the visual checks (G, H) can differ between browsers. Record the browser for each line.
 - **N8. When a step cannot be done.** If a step cannot be done (for example no ticket can be created because no category is active), fix the precondition and repeat. Do not mark it passed.
-- **N9. Round-two screens (change requests 28 to 31).** P4s, P4b, M3r, M3p, M5e and M8 to M11 were added with the settlement list, the branding, the Resolve form and the Excel export. They need the round-two data of section 1.1 and Excel (or LibreOffice) for M5e. The export file contains customer names and phone numbers: delete the downloaded test file when the pass is finished.
+- **N9. Round-two screens (change requests 28 to 31).** P4s, P4b, M3r, M3p, M5e and M8 to M12 were added with the settlement list, the branding, the Resolve form and the Excel export. They need the round-two data of section 1.1 and Excel (or LibreOffice) for M5e. The export file contains customer names and phone numbers: delete the downloaded test file when the pass is finished.
 
 ---
 
@@ -743,6 +759,8 @@ Write **P** (pass), **F** (fail) or **N/A** with a reason in the notes column. P
 | M10 Replaceable parts | en | | n/a | | | | | n/a | | | | |
 | M11 Branding | he | | n/a | | | | | n/a | | | | |
 | M11 Branding | en | | n/a | | | | | n/a | | | | |
+| M12 Notifications | he | | n/a | | | | | n/a | | | | |
+| M12 Notifications | en | | n/a | | | | | n/a | | | | |
 
 ### 11.3 Cross-screen checks
 

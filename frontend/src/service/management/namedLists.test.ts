@@ -451,6 +451,7 @@ describe('the routes', () => {
     ['settings/localities', 'LocalitiesPage'],
     ['settings/parts', 'PartsPage'],
     ['settings/branding', 'BrandingPage'],
+    ['settings/notifications', 'NotificationsPage'],
   ])('declares %s behind RequireConfigStaff', (path, page) => {
     const route = new RegExp(
       `path="${path}"\\s+element=\\{\\s*<RequireConfigStaff>\\s*<${page} />\\s*</RequireConfigStaff>`,

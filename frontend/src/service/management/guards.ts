@@ -72,7 +72,7 @@ export const TICKET_NAV: readonly ManagementNavEntry[] = [
   { to: '/tickets/reports', labelKey: 'management.nav.reports', end: false },
 ];
 
-/** The configuration entries, shown to Config_Staff only (R19.1, R28.1, R29.6, R30.1). */
+/** The configuration entries, shown to Config_Staff only (R19.1, R28.1, R29.6, R30.1, R32.2). */
 export const CONFIG_NAV: readonly ManagementNavEntry[] = [
   { to: '/tickets/settings/categories', labelKey: 'management.nav.categories', end: false },
   { to: '/tickets/settings/localities', labelKey: 'management.nav.localities', end: false },
@@ -80,6 +80,7 @@ export const CONFIG_NAV: readonly ManagementNavEntry[] = [
   { to: '/tickets/settings/labels', labelKey: 'management.nav.labels', end: false },
   { to: '/tickets/settings/options', labelKey: 'management.nav.options', end: false },
   { to: '/tickets/settings/branding', labelKey: 'management.nav.branding', end: false },
+  { to: '/tickets/settings/notifications', labelKey: 'management.nav.notifications', end: false },
 ];
 
 /**

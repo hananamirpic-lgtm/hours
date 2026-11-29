@@ -141,3 +141,33 @@
 .config-dialog__title {
   margin-block-start: 0;
 }
+
+/* The notifications form: two groups, the three address inputs stacked and the two modes as radio rows. The
+ * address inputs are typed left to right in both languages (`dir="ltr"` in the markup). */
+.config-notifications {
+  display: grid;
+  gap: calc(var(--space) * 2);
+  max-inline-size: 560px;
+}
+
+.config-notifications__emails {
+  display: grid;
+  gap: calc(var(--space) * 2);
+  margin-block-start: var(--space);
+}
+
+.config-notifications__modes {
+  display: grid;
+  gap: var(--space);
+}
+
+.config-notifications__mode {
+  min-block-size: 44px;
+  align-items: center;
+}
+
+.config-notifications__mode input[type='radio'] {
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  flex: none;
+}

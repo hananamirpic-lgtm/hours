@@ -200,6 +200,7 @@
       "localities": "Settlements",
       "parts": "Replaceable parts",
       "branding": "Branding",
+      "notifications": "Notifications",
       "backToConsole": "Back to Hours",
       "backToConsoleLabel": "Hours system"
     },
@@ -647,6 +648,19 @@
         "saved": "The branding was saved.",
         "noChanges": "There are no changes to save.",
         "loadError": "Could not load the branding."
+      },
+      "notifications": {
+        "title": "Notifications",
+        "subtitle": "An e-mail to staff when a resident opens a new ticket.",
+        "emailsLegend": "E-mail addresses",
+        "emailsHint": "Up to 3 addresses. Clear a field to remove its address.",
+        "emailLabel": "E-mail address {{number}}",
+        "modeLegend": "Send an e-mail for",
+        "modeAll": "Every new ticket",
+        "modeUrgent": "Urgent tickets only",
+        "help": "Nothing is sent while no address is entered. The residents' phone numbers and names are never included in the e-mail.",
+        "saved": "The notification settings were saved.",
+        "loadError": "Could not load the notification settings."
       }
     }
   },

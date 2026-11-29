@@ -102,7 +102,7 @@ describe('managementNav', () => {
   });
 
   it.each(['admin', 'operations_admin'] as const)(
-    '%s also gets the six configuration entries, settlements, parts and branding included (R19.1, R28.1, R29.6, R30.1)',
+    '%s also gets the seven configuration entries, settlements, parts, branding and notifications included (R19.1, R28.1, R29.6, R30.1, R32.2)',
     (role) => {
       expect(paths(managementNav(role).configuration)).toEqual([
         '/tickets/settings/categories',
@@ -111,6 +111,7 @@ describe('managementNav', () => {
         '/tickets/settings/labels',
         '/tickets/settings/options',
         '/tickets/settings/branding',
+        '/tickets/settings/notifications',
       ]);
     },
   );
@@ -120,6 +121,7 @@ describe('managementNav', () => {
     expect(labels['/tickets/settings/localities']).toBe('management.nav.localities');
     expect(labels['/tickets/settings/parts']).toBe('management.nav.parts');
     expect(labels['/tickets/settings/branding']).toBe('management.nav.branding');
+    expect(labels['/tickets/settings/notifications']).toBe('management.nav.notifications');
   });
 
   it('gives the technician no configuration entry, and so no link to the new screens', () => {
