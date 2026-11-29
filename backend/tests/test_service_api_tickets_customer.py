@@ -825,6 +825,7 @@ def test_the_detail_holds_the_stored_values_and_nothing_staff_only(
         "description",
         "has_photo",
         "locality",
+        "cancellation_reason",
     }
     assert (body["city"], body["apartment"], body["phone"]) == ("Acre", "7", "0521112233")
     assert body["has_photo"] is True
@@ -868,6 +869,7 @@ def test_no_customer_response_carries_the_resolution_history_technician_or_parts
         "description",
         "has_photo",
         "locality",
+        "cancellation_reason",
     }
 
     detail = client.get(f"{URL}/tickets/{ticket.ticket_number}", headers=_bearer(customer))
@@ -962,6 +964,7 @@ def test_cancel_from_received_and_in_progress_keeps_everything_else(
         "description",
         "has_photo",
         "locality",
+        "cancellation_reason",
     }
     assert "Dan" not in response.text
     after = _stored(session, ticket.ticket_number)

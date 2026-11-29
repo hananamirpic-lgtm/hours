@@ -1194,9 +1194,31 @@ def _explicit_fixtures() -> dict[Key, list[Call]]:
             "ticket_status_changed",
         ),
         Call(
-            "staff may not cancel",
-            409,
+            "staff cancels with a reason",
+            200,
+            lambda w: on_ticket(
+                w,
+                w.tech,
+                "/status",
+                json=status_body("received", "cancelled", cancellation={"reason": "Duplicate request"}),
+            ),
+        ),
+        Call(
+            "staff cancel without a reason",
+            422,
             lambda w: on_ticket(w, w.admin, "/status", json=status_body("received", "cancelled")),
+            "invalid_history_text",
+        ),
+        Call(
+            "staff may not cancel a resolved ticket",
+            409,
+            lambda w: on_ticket(
+                w,
+                w.admin,
+                "/status",
+                status="closed",
+                json=status_body("closed", "cancelled", cancellation={"reason": "Too late"}),
+            ),
             "invalid_transition",
         ),
         Call(

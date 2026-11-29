@@ -543,7 +543,9 @@ def test_detail_shape_and_history_order(client: TestClient, admin, make_ticket, 
     assert body["customer_name"] == "Dana Levi"
     assert (body["assigned_technician_name"], body["has_photo"]) == ("Dana", False)
     assert [entry["entry_text"] for entry in body["history"]] == ["first", "second", "third"]
-    assert set(body["history"][0]) == {"id", "entry_text", "technician_name", "created_at", "edited_at"}
+    entry_fields = {"id", "entry_text", "technician_name", "created_at", "edited_at", "kind"}
+    assert set(body["history"][0]) == entry_fields
+    assert body["history"][0]["kind"] == "note"
     assert body["history"][0]["edited_at"] is None
 
 
@@ -619,8 +621,10 @@ def test_approval_with_an_explicit_name_and_reopen_keeps_it(
         ("received", "in_progress", "closed", 409, "ticket_status_changed"),  # stale expectation
         ("received", "closed", "in_progress", 409, "ticket_status_changed"),
         ("received", "received", "closed", 409, "invalid_transition"),
-        ("received", "received", "cancelled", 409, "invalid_transition"),  # staff may never cancel
-        ("in_progress", "in_progress", "cancelled", 409, "invalid_transition"),
+        # Staff may cancel a received or in-progress ticket with a reason (task 30.22, see
+        # test_service_api_staff_cancel.py); a resolved or a cancelled ticket cannot be cancelled.
+        ("closed", "closed", "cancelled", 409, "invalid_transition"),
+        ("cancelled", "cancelled", "cancelled", 409, "invalid_transition"),
         ("received", "received", "received", 409, "invalid_transition"),  # target equals stored
         ("closed", "closed", "received", 409, "invalid_transition"),
         ("cancelled", "cancelled", "in_progress", 409, "invalid_transition"),
@@ -812,7 +816,7 @@ def test_add_entry_defaults_the_technician_name_to_the_acting_username(
 
     assert defaulted.status_code == 201
     body = defaulted.json()
-    assert set(body) == {"id", "entry_text", "technician_name", "created_at", "edited_at"}
+    assert set(body) == {"id", "entry_text", "technician_name", "created_at", "edited_at", "kind"}
     assert (body["entry_text"], body["technician_name"]) == ("replaced valve", user.username)
     assert body["edited_at"] is None
     assert null_name.json()["technician_name"] == user.username

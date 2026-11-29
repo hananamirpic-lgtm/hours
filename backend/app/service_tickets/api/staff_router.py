@@ -174,6 +174,7 @@ from app.service_tickets.services import dashboard as dashboard_service
 from app.service_tickets.services import history as history_service
 from app.service_tickets.services import lifecycle, report_export, ticket_queries
 from app.service_tickets.services import reports as reports_service
+from app.service_tickets.services.cancellation import Cancellation
 from app.service_tickets.services.config_admin import (
     ConfigError,
     ConfigValidationError,
@@ -185,7 +186,11 @@ from app.service_tickets.services.customers import (
     CustomerView,
 )
 from app.service_tickets.services.history import HistoryValidationError
-from app.service_tickets.services.lifecycle import LifecycleError, UnexpectedResolution
+from app.service_tickets.services.lifecycle import (
+    LifecycleError,
+    UnexpectedCancellation,
+    UnexpectedResolution,
+)
 from app.service_tickets.services.numbering import Allocator
 from app.service_tickets.services.report_export import ExportTooLarge
 from app.service_tickets.services.reports import ReportTicketRow as ReportRowView
@@ -283,6 +288,8 @@ def _http_error(error: Exception) -> Exception:
         fields = {name: code for name in error.fields}  # the clashing languages
     elif isinstance(error, UnexpectedResolution):
         fields = {"resolution": code}
+    elif isinstance(error, UnexpectedCancellation):
+        fields = {"cancellation": code}
     return service_error(status, code, fields=fields)
 
 
@@ -598,8 +605,14 @@ def change_ticket_status(
     (`lifecycle.change_status`, R14.6). A change to `closed` carries a `resolution` (history text,
     technician name, replaced parts); the status, the history entry and the parts are stored in this one
     transaction or not at all (R29.1 to R29.3). Any other target refuses a resolution.
+
+    Every staff role may cancel a received or in-progress ticket: the target `cancelled` carries a
+    `cancellation` with a required `reason` (1 to 1000 characters after trimming). The status and the
+    history entry holding the reason (kind `cancellation`, written by the acting user) are stored in this
+    one transaction or not at all (task 30.22, R13, R14). Any other target refuses a cancellation.
     """
     number = _ticket_number_in_path(ticket_number)
+    cancellation = None if body.cancellation is None else Cancellation(reason=body.cancellation.reason)
     resolution = (
         None
         if body.resolution is None
@@ -619,6 +632,7 @@ def change_ticket_status(
             principal,
             body.assigned_technician_name,
             resolution,
+            cancellation,
         )
         detail = _ticket_detail(session, number)
     session.commit()

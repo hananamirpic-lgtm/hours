@@ -140,6 +140,8 @@ class CustomerTicketDetailView(CustomerTicketRowView):
     description: str
     has_photo: bool
     locality: TicketLocality | None = None
+    #: The text of the ticket's cancellation history entry, when staff cancelled it (task 30.22).
+    cancellation_reason: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -366,6 +368,16 @@ def get_customer_ticket(
             Category.name_he,
             Category.name_en,
             *_LOCALITY_COLUMNS,
+            # The one piece of history a customer sees (task 30.22): the reason of a staff cancel, of this
+            # ticket only (correlated on the ticket row, which the WHERE below already scopes to the owner).
+            # The latest one, though a cancelled ticket is final and has exactly one.
+            select(HistoryEntry.entry_text)
+            .where(HistoryEntry.ticket_id == Ticket.id, HistoryEntry.kind == "cancellation")
+            .order_by(HistoryEntry.created_at.desc(), HistoryEntry.id.desc())
+            .limit(1)
+            .correlate(Ticket)
+            .scalar_subquery()
+            .label("cancellation_reason"),
         )
         .join(Category, Category.id == Ticket.category_id)
         .outerjoin(Locality, Locality.id == Ticket.locality_id)
@@ -385,6 +397,7 @@ def get_customer_ticket(
         description=row.description,
         has_photo=bool(row.has_photo),
         locality=_locality(row),
+        cancellation_reason=row.cancellation_reason,
     )
 
 

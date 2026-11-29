@@ -59,6 +59,10 @@ from app.db.base import Base
 #: front ends translate them. Repeated as literals in migration 0011, which is a frozen record.
 TICKET_STATUSES = ("received", "in_progress", "closed", "cancelled")
 
+#: The two kinds of history entry (task 30.22): a technician's note and the reason of a staff cancel.
+#: Repeated as literals in migration 0014, which is a frozen record.
+HISTORY_ENTRY_KINDS = ("note", "cancellation")
+
 #: The seven configurable field labels (the `field_key` check of `svc_field_labels`).
 FIELD_LABEL_KEYS = ("city", "apartment", "phone", "category", "description", "photo", "urgent")
 
@@ -370,6 +374,7 @@ class HistoryEntry(Base):
     __table_args__ = (
         CheckConstraint("length(entry_text) BETWEEN 1 AND 2000", name="entry_text_length"),
         CheckConstraint("length(technician_name) BETWEEN 1 AND 100", name="technician_name_length"),
+        CheckConstraint(f"kind IN ({_quoted_list(HISTORY_ENTRY_KINDS)})", name="kind_valid"),
         Index("ix_svc_history_entries_ticket_id_created_at", "ticket_id", "created_at"),
     )
 
@@ -387,6 +392,13 @@ class HistoryEntry(Base):
 
     #: Null means never edited (Requirement 16.5).
     edited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    #: `note` for every entry a technician writes (resolutions included), `cancellation` for the entry that
+    #: holds the reason of a staff cancel (task 30.22). Added by migration 0014. Only the cancellation
+    #: entry is ever shown to a customer, as `cancellation_reason` of their own ticket detail.
+    kind: Mapped[str] = mapped_column(
+        Text, nullable=False, default="note", server_default=text("'note'")
+    )
 
     def __repr__(self) -> str:
         return f"HistoryEntry(ticket={self.ticket_id})"

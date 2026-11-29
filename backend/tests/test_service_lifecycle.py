@@ -24,6 +24,7 @@ from app.models.user import UserRole
 from app.service_tickets import error_codes
 from app.service_tickets.models import Category, Customer, HistoryEntry, Part, Ticket, TicketPart
 from app.service_tickets.services import lifecycle
+from app.service_tickets.services.cancellation import Cancellation, CancellationValidationError
 from app.service_tickets.services.lifecycle import (
     CustomerActor,
     InvalidAssignedTechnicianName,
@@ -33,6 +34,7 @@ from app.service_tickets.services.lifecycle import (
     ResolutionRequired,
     TicketNotFound,
     TicketStatusChanged,
+    UnexpectedCancellation,
     UnexpectedResolution,
     change_status,
 )
@@ -48,7 +50,13 @@ ALLOWED = {
     ("closed", "in_progress", "staff"),
     ("received", "cancelled", "customer"),
     ("in_progress", "cancelled", "customer"),
+    # Task 30.22: staff may cancel too, with a reason.
+    ("received", "cancelled", "staff"),
+    ("in_progress", "cancelled", "staff"),
 }
+
+#: The reason a staff cancel needs (task 30.22).
+CANCELLATION = Cancellation(reason="Duplicate of ticket 10001")
 
 LONG_AGO = datetime(2025, 1, 1, 12, 0, tzinfo=UTC)
 CHANGE_TIME = datetime(2031, 6, 15, 8, 30, tzinfo=UTC)
@@ -169,12 +177,15 @@ def _updates(seen: list[str]) -> list[str]:
 # --------------------------------------------------------------------------------- the table
 
 
-def test_the_transition_table_has_exactly_the_five_rows_of_requirement_14() -> None:
-    table = {(source, to, who) for (source, to), who in lifecycle.TRANSITIONS.items()}
+def test_the_transition_table_has_exactly_the_five_pairs_of_requirement_14() -> None:
+    table = {
+        (source, to, who) for (source, to), performers in lifecycle.TRANSITIONS.items() for who in performers
+    }
     assert table == ALLOWED
+    assert len(lifecycle.TRANSITIONS) == 5
     assert not any(source == "cancelled" for source, _, _ in table)
     with pytest.raises(TypeError):
-        lifecycle.TRANSITIONS[("closed", "received")] = "staff"  # type: ignore[index]
+        lifecycle.TRANSITIONS[("closed", "received")] = frozenset({"staff"})  # type: ignore[index]
 
 
 def test_every_error_carries_its_api_code() -> None:
@@ -211,10 +222,18 @@ def test_transition_matrix_cell(
     before = _row(session, ticket.ticket_number)
     statements.clear()
     resolution = RESOLUTION if target == "closed" else None
+    cancellation = CANCELLATION if (target == "cancelled" and who == "staff") else None
 
     if (stored, target, who) in ALLOWED:
         changed = change_status(
-            session, ticket.ticket_number, stored, target, actor, resolution=resolution, now=CHANGE_TIME
+            session,
+            ticket.ticket_number,
+            stored,
+            target,
+            actor,
+            resolution=resolution,
+            cancellation=cancellation,
+            now=CHANGE_TIME,
         )
         after = _row(session, ticket.ticket_number)
         assert changed.status == target == after["status"]
@@ -223,27 +242,41 @@ def test_transition_matrix_cell(
     else:
         with pytest.raises(InvalidTransition) as raised:
             change_status(
-                session, ticket.ticket_number, stored, target, actor, resolution=resolution, now=CHANGE_TIME
+                session,
+                ticket.ticket_number,
+                stored,
+                target,
+                actor,
+                resolution=resolution,
+                cancellation=cancellation,
+                now=CHANGE_TIME,
             )
         assert raised.value.code == "invalid_transition"
         assert _row(session, ticket.ticket_number) == before
         assert _updates(statements) == []  # a rejected request never reaches the UPDATE
 
 
-@pytest.mark.parametrize("target", STATUSES)
-@pytest.mark.parametrize("stored", STATUSES)
-def test_staff_can_never_cancel_and_cancelled_never_changes(
-    session: Session, make_ticket, staff: StaffPrincipal, stored: str, target: str
+@pytest.mark.parametrize("stored", ["closed", "cancelled"])
+def test_staff_cannot_cancel_a_resolved_or_cancelled_ticket(
+    session: Session, make_ticket, staff: StaffPrincipal, stored: str
 ) -> None:
     ticket = make_ticket(stored)
-    if target == "cancelled":
-        with pytest.raises(InvalidTransition):
-            change_status(session, ticket.ticket_number, stored, target, staff)
-        assert _row(session, ticket.ticket_number)["status"] == stored
-    if stored == "cancelled":
-        with pytest.raises(InvalidTransition):
-            change_status(session, ticket.ticket_number, stored, target, staff)
-        assert _row(session, ticket.ticket_number)["status"] == "cancelled"
+    with pytest.raises(InvalidTransition):
+        change_status(
+            session, ticket.ticket_number, stored, "cancelled", staff, cancellation=CANCELLATION
+        )
+    assert _row(session, ticket.ticket_number)["status"] == stored
+    assert _history(session) == []
+
+
+@pytest.mark.parametrize("target", STATUSES)
+def test_cancelled_never_changes_for_staff(
+    session: Session, make_ticket, staff: StaffPrincipal, target: str
+) -> None:
+    ticket = make_ticket("cancelled")
+    with pytest.raises(InvalidTransition):
+        change_status(session, ticket.ticket_number, "cancelled", target, staff, cancellation=CANCELLATION)
+    assert _row(session, ticket.ticket_number)["status"] == "cancelled"
 
 
 def test_a_customer_cannot_move_a_ticket_to_a_staff_status(
@@ -278,7 +311,7 @@ def test_ticket_status_changed_precedes_invalid_transition(
     for expected, target in itertools.product(STATUSES, STATUSES):
         if expected == stored:
             continue
-        # Includes targets that would be `invalid_transition` (the stored status itself, staff cancel).
+        # Includes targets that would be `invalid_transition` (the stored status itself, closed -> cancelled).
         with pytest.raises(TicketStatusChanged) as raised:
             change_status(session, ticket.ticket_number, expected, target, actor)
         assert raised.value.code == "ticket_status_changed"
@@ -295,7 +328,7 @@ def test_a_stale_expected_status_loses_even_when_the_session_holds_the_old_row(
     where = table.c.ticket_number == ticket.ticket_number
     session.execute(table.update().where(where).values(status="closed"))
     # A stale read would see "received", pass the expected-status check and fail later (as
-    # `invalid_transition` for a staff cancel, or at the guarded UPDATE): the stored "closed" must be
+    # a missing reason for a staff cancel, or at the guarded UPDATE): the stored "closed" must be
     # what the check order sees, so both requests get `ticket_status_changed` from step 3.
     for target in ("cancelled", "in_progress"):
         with pytest.raises(TicketStatusChanged):
@@ -792,8 +825,8 @@ def test_closing_adds_the_entry_with_the_clock_of_the_change_and_stores_the_part
     )
 
     assert (closed.status, closed.assigned_technician_name) == ("closed", "Moshe")
-    ((_, _, entry_text, technician_name, created_at, edited_at),) = _history(session)
-    assert (entry_text, technician_name, edited_at) == ("Swapped parts", "Dana", None)
+    ((_, _, entry_text, technician_name, created_at, edited_at, kind),) = _history(session)
+    assert (entry_text, technician_name, edited_at, kind) == ("Swapped parts", "Dana", None, "note")
     assert _utc(created_at) == CHANGE_TIME
     assert _part_ids(session, ticket) == {gasket.id, valve.id}
 
@@ -870,3 +903,173 @@ def test_reopening_keeps_the_parts_and_a_later_resolution_replaces_them(
     resolve(RESOLUTION)  # parts_replaced is false
     assert _part_ids(session, ticket) == set()
     assert len(_history(session)) == 3
+
+
+# --------------------------------------------------------------------------------- staff cancel (task 30.22)
+
+
+def test_the_cancellation_errors_carry_their_api_codes() -> None:
+    assert UnexpectedCancellation.code == error_codes.CODE_UNKNOWN_FIELD == "unknown_field"
+    assert CancellationValidationError({"reason": "invalid_history_text"}).code == "invalid_history_text"
+
+
+@pytest.mark.parametrize("stored", ["received", "in_progress"])
+def test_a_staff_cancel_stores_the_status_and_one_cancellation_entry_by_the_acting_user(
+    session: Session, make_ticket, staff: StaffPrincipal, stored: str
+) -> None:
+    ticket = make_ticket(stored, name="Moshe")
+
+    cancelled = change_status(
+        session,
+        ticket.ticket_number,
+        stored,
+        "cancelled",
+        staff,
+        cancellation=Cancellation(reason="  Resident moved out  "),
+        now=CHANGE_TIME,
+    )
+
+    assert (cancelled.status, cancelled.assigned_technician_name) == ("cancelled", "Moshe")
+    ((_, _, entry_text, technician_name, created_at, edited_at, kind),) = _history(session)
+    assert (entry_text, technician_name, edited_at, kind) == (
+        "Resident moved out",
+        USERNAME,
+        None,
+        "cancellation",
+    )
+    assert _utc(created_at) == CHANGE_TIME
+
+
+def test_a_customer_cancel_adds_no_entry(
+    session: Session, make_ticket, owning_customer: CustomerActor
+) -> None:
+    ticket = make_ticket("received")
+    change_status(session, ticket.ticket_number, "received", "cancelled", owning_customer)
+    assert _history(session) == []
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        None,
+        Cancellation(),
+        Cancellation(reason=""),
+        Cancellation(reason="  \n "),
+        Cancellation(reason=5),
+        Cancellation(reason=["x"]),
+        Cancellation(reason="x" * 1001),
+    ],
+)
+def test_a_staff_cancel_without_a_valid_reason_is_refused_before_the_update(
+    session: Session, make_ticket, staff: StaffPrincipal, statements: list[str], bad: Cancellation | None
+) -> None:
+    ticket = make_ticket("received")
+    before = _row(session, ticket.ticket_number)
+    statements.clear()
+    with pytest.raises(CancellationValidationError) as raised:
+        change_status(session, ticket.ticket_number, "received", "cancelled", staff, cancellation=bad)
+    assert raised.value.fields == {"reason": "invalid_history_text"}
+    assert _row(session, ticket.ticket_number) == before
+    assert _history(session) == []
+    assert _updates(statements) == []
+
+
+@pytest.mark.parametrize("length", [1, 1000])
+def test_a_reason_of_one_or_a_thousand_characters_is_accepted(
+    session: Session, make_ticket, staff: StaffPrincipal, length: int
+) -> None:
+    ticket = make_ticket("received")
+    change_status(
+        session, ticket.ticket_number, "received", "cancelled", staff, cancellation=Cancellation("x" * length)
+    )
+    assert len(_history(session)[0][2]) == length
+
+
+@pytest.mark.parametrize(("stored", "target"), [("received", "in_progress"), ("closed", "in_progress")])
+def test_a_cancellation_with_any_other_target_is_refused_and_changes_nothing(
+    session: Session, make_ticket, staff: StaffPrincipal, statements: list[str], stored: str, target: str
+) -> None:
+    ticket = make_ticket(stored)
+    before = _row(session, ticket.ticket_number)
+    statements.clear()
+    with pytest.raises(UnexpectedCancellation) as raised:
+        change_status(session, ticket.ticket_number, stored, target, staff, cancellation=CANCELLATION)
+    assert raised.value.code == "unknown_field"
+    assert _row(session, ticket.ticket_number) == before
+    assert _history(session) == []
+    assert _updates(statements) == []
+
+
+def test_a_cancellation_with_a_close_is_refused(session: Session, make_ticket, staff: StaffPrincipal) -> None:
+    ticket = make_ticket("in_progress")
+    with pytest.raises(UnexpectedCancellation):
+        change_status(
+            session,
+            ticket.ticket_number,
+            "in_progress",
+            "closed",
+            staff,
+            resolution=RESOLUTION,
+            cancellation=CANCELLATION,
+        )
+    assert _row(session, ticket.ticket_number)["status"] == "in_progress"
+    assert _history(session) == []
+
+
+def test_a_customer_cannot_send_a_cancellation(
+    session: Session, make_ticket, owning_customer: CustomerActor
+) -> None:
+    ticket = make_ticket("received")
+    with pytest.raises(UnexpectedCancellation):
+        change_status(
+            session, ticket.ticket_number, "received", "cancelled", owning_customer, cancellation=CANCELLATION
+        )
+    assert _row(session, ticket.ticket_number)["status"] == "received"
+
+
+def test_a_resolution_with_a_staff_cancel_is_refused(
+    session: Session, make_ticket, staff: StaffPrincipal
+) -> None:
+    ticket = make_ticket("in_progress")
+    with pytest.raises(UnexpectedResolution):
+        change_status(
+            session,
+            ticket.ticket_number,
+            "in_progress",
+            "cancelled",
+            staff,
+            resolution=RESOLUTION,
+            cancellation=CANCELLATION,
+        )
+    assert _row(session, ticket.ticket_number)["status"] == "in_progress"
+    assert _history(session) == []
+
+
+def test_the_lifecycle_checks_come_before_the_reason_check(
+    session: Session, make_ticket, staff: StaffPrincipal
+) -> None:
+    ticket = make_ticket("closed")
+    with pytest.raises(TicketNotFound):
+        change_status(session, 54321, "received", "cancelled", staff)
+    with pytest.raises(TicketStatusChanged):
+        change_status(session, ticket.ticket_number, "received", "cancelled", staff)
+    with pytest.raises(InvalidTransition):  # not even a missing reason
+        change_status(session, ticket.ticket_number, "closed", "cancelled", staff)
+
+
+def test_a_staff_cancel_that_loses_the_race_leaves_no_entry(
+    session: Session, make_ticket, staff: StaffPrincipal
+) -> None:
+    ticket = make_ticket("received")
+    gen = _interloper(session, ticket.ticket_number, "in_progress")
+    fired = next(gen)
+    try:
+        with pytest.raises(TicketStatusChanged):
+            change_status(
+                session, ticket.ticket_number, "received", "cancelled", staff, cancellation=CANCELLATION
+            )
+    finally:
+        gen.close()
+    assert fired
+    assert _row(session, ticket.ticket_number)["status"] == "in_progress"
+    assert _history(session) == []

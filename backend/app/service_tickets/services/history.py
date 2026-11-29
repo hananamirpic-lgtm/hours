@@ -161,18 +161,25 @@ def add_entry(
     entry_text: object,
     technician_name: object,
     *,
+    kind: str = "note",
     now: datetime | None = None,
 ) -> HistoryEntry:
     """Add one entry to a ticket and return it. Never commits.
 
     Text and name are trimmed and checked (`HistoryValidationError`); then the ticket must exist
     (`TicketNotFound`). `created_at` comes from the server clock (`now` replaces it for tests) and
-    `edited_at` is null. The ticket's `updated_at` is not touched.
+    `edited_at` is null. The ticket's `updated_at` is not touched. `kind` is `note` for every entry the
+    routes of this module add and `cancellation` for the reason of a staff cancel (`services.cancellation`).
     """
     text, name = validate_entry(entry_text, technician_name)
     ticket_id = _ticket_id(session, ticket_number)
     entry = HistoryEntry(
-        ticket_id=ticket_id, entry_text=text, technician_name=name, created_at=_now(now), edited_at=None
+        ticket_id=ticket_id,
+        entry_text=text,
+        technician_name=name,
+        created_at=_now(now),
+        edited_at=None,
+        kind=kind,
     )
     session.add(entry)
     session.flush()

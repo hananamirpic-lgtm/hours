@@ -400,6 +400,7 @@ def _ticket_detail(view: ticket_queries.CustomerTicketDetailView) -> CustomerTic
         description=view.description,
         has_photo=view.has_photo,
         locality=None if view.locality is None else _locality_ref(view.locality),
+        cancellation_reason=view.cancellation_reason,
     )
 
 
