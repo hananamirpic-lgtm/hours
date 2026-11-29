@@ -192,9 +192,9 @@ describe('AccessibilityStatementScreen', () => {
       it('has exactly one h1 with the title, and h2 sections after it', () => {
         expect(count(withContact, /<h1[\s>]/g)).toBe(1);
         expect(withContact).toContain(`>${esc(strings.title)}</h1>`);
-        expect(count(withContact, /<h2[\s>]/g)).toBe(4);
+        expect(count(withContact, /<h2[\s>]/g)).toBe(3);
         expect(withContact.indexOf('<h1')).toBeLessThan(withContact.indexOf('<h2'));
-        for (const title of [strings.targetTitle, strings.featuresTitle, strings.limitationsTitle, strings.contactTitle]) {
+        for (const title of [strings.targetTitle, strings.featuresTitle, strings.limitationsTitle]) {
           expect(withContact).toContain(`>${esc(title)}</h2>`);
         }
         expect(withContact).not.toMatch(/<h[3-6][\s>]/);
@@ -216,18 +216,15 @@ describe('AccessibilityStatementScreen', () => {
         }
       });
 
-      it('shows the contact from /api/features, isolated left-to-right', () => {
-        const sentence = strings.contact.replace('{{contact}}', '\u206603-5551234\u2069');
-        expect(withContact).toContain(esc(sentence));
-        expect(withContact).not.toContain(esc(strings.contactMissing));
-      });
-
-      it('shows the contact-missing text when the contact is empty or not yet known', () => {
-        for (const contact of [null, undefined]) {
+      it('shows no accessibility contact section, whether or not /api/features sent a contact (task 30.19)', () => {
+        for (const contact of ['03-5551234', null, undefined]) {
           const html = renderStatement({ language, contact });
-          expect(html).toContain(esc(strings.contactMissing));
           expect(html).not.toContain('03-5551234');
+          expect(html).not.toContain('a11y-contact-title');
+          expect(html).not.toContain(language === 'he' ? 'פניות בנושא נגישות' : 'Accessibility requests');
+          expect(html).not.toContain(language === 'he' ? 'פרטי הקשר' : 'contact details');
         }
+        for (const key of ['contactTitle', 'contact', 'contactMissing']) expect(strings).not.toHaveProperty(key);
       });
 
       it('shows the last-update date from the locale file', () => {

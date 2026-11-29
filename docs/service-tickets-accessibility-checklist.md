@@ -10,7 +10,7 @@ Requirements covered: R23.1 to R23.15, R8.9 (layout from 320 px), R12.5 and R17.
 
 - [ ] A **test environment** is running the build you want to accept. Do not test on production data.
 - [ ] The feature flag is **on**: `SERVICE_TICKETS_ENABLED=true` in the environment of that build. Check: `/api/features` returns `service_tickets: true`, and `/service` shows the sign-in screen (with the flag off it shows the "service unavailable" page instead).
-- [ ] `SERVICE_ACCESSIBILITY_CONTACT` is set to a real phone number or email address. Without it the accessibility statement shows a "contact details not set" message and the footer shows no contact.
+- [ ] `SERVICE_ACCESSIBILITY_CONTACT` is set (a flag-on deploy needs it for its pre-flight check). The portal does not display it (task 30.19), so its value does not affect any check below.
 - [ ] At least one **category** is active (otherwise the ticket form cannot be completed).
 - [ ] **Round-two data** is entered, so the screens of sections 4 (P4s, P4b) and 5 (M3r, M3p, M5e, M8 to M11) have something to show:
   - [ ] At least **three active settlements** (Settings, Settlements / הגדרות, ישובים), one with a long name and one whose name contains a quote or an ampersand. With no settlement the City field stays free text and P4s cannot be run.
@@ -373,10 +373,10 @@ Common: A, B, C5, D3, E, F6, G, H.
 Common: A, B, C, E, F, G, H.
 
 - [ ] Opens **without signing in** (try in a private window) in both languages.
-- [ ] `h1` "Accessibility statement" / "הצהרת נגישות". Section headings follow in order: standard and conformance level, what the portal provides, known limitations, accessibility requests.
+- [ ] `h1` "Accessibility statement" / "הצהרת נגישות". Section headings follow in order: standard and conformance level, what the portal provides, known limitations. There is no "accessibility requests" section.
 - [ ] The text names **IS 5568 at level AA** (תקן ישראלי 5568, רמת AA).
 - [ ] The known limitations are listed.
-- [ ] A **phone number or email address** for accessibility requests is shown (this comes from `SERVICE_ACCESSIBILITY_CONTACT`, see section 1.1). It must not say "contact details have not been set yet".
+- [ ] **No accessibility contact** (phone number or email address) is shown on the statement, and the footer of every portal screen shows only the statement link, with no "Accessibility requests" / "פניות בנושא נגישות" line. This is a user decision (task 30.19); see note N4 in section 10.
 - [ ] The **date of the last update** is shown (format DD/MM/YYYY) and is correct for this release. See note N3 in section 10.
 - [ ] The link to the statement is in the footer of every portal screen: sign-in, change-password, list, form, confirmation, detail, not found. Check each one.
 
@@ -607,7 +607,7 @@ The automated scan (`npm run test:a11y` from `frontend/`, task 25.2) must pass b
 - **N1. The pass is a manual task for the user.** The agent that wrote this file did not run it. Someone with the assistive technology and real devices has to complete sections 4 to 7 and fill in section 11 before acceptance.
 - **N2. Formal audit.** A formal IS 5568 audit is outside this spec (R23). A pass of this checklist supports the statement on the accessibility page but does not certify conformance.
 - **N3. Last-updated date.** The accessibility statement shows a fixed date from the locale file (`a11y.statement.lastUpdatedDate`, the same text in both languages, currently `22/11/2026`). On the day of acceptance confirm that this date is the true date of the last change to the statement. If it is not, correct it in both `service.json` locale files and re-test P7.
-- **N4. Contact details.** The contact on the statement comes from the setting `SERVICE_ACCESSIBILITY_CONTACT`. The business owner must supply it before release (R23.10).
+- **N4. Contact details.** By user decision (task 30.19) the portal shows no accessibility contact, neither on the statement nor in the footer, although the Israeli accessibility regulations expect contact details in the statement. The setting `SERVICE_ACCESSIBILITY_CONTACT` stays (the flag-on deploy pre-flight still requires it) and `/api/features` still returns it, but nothing displays it (R23.10).
 - **N5. Hebrew voice.** If a Hebrew speech voice is not available on the test device, Hebrew screen reader results are only partial. Note it in section 11.
 - **N6. Management screens.** Management has no target size or mobile screen reader requirement in R23. Items G7 and the Management part of B are informative.
 - **N7. Browsers.** Items marked [all browsers] (F) and the visual checks (G, H) can differ between browsers. Record the browser for each line.

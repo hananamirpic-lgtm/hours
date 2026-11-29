@@ -146,8 +146,7 @@
       }
     },
     "footer": {
-      "accessibilityLink": "Accessibility statement",
-      "accessibilityContact": "Accessibility requests: {{contact}}"
+      "accessibilityLink": "Accessibility statement"
     },
     "notFound": {
       "title": "Page not found",
@@ -726,9 +725,6 @@
       "limitationsTitle": "Known limitations",
       "limitation1": "A full formal accessibility audit of the portal has not been done yet, so there may be issues that have not been found.",
       "limitation2": "A photo attached to a ticket is described in text only by the ticket number and the category, not by what the photo shows.",
-      "contactTitle": "Accessibility requests",
-      "contact": "For accessibility requests and comments, contact: {{contact}}",
-      "contactMissing": "The contact details for accessibility requests have not been set yet.",
       "lastUpdated": "Last updated: {{date}}",
       "lastUpdatedDate": "22/11/2026"
     },
