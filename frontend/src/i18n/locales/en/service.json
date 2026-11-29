@@ -86,6 +86,20 @@
         "previous": "Previous",
         "next": "Next",
         "page": "Page {{page}} of {{pages}}"
+      },
+      "filters": {
+        "title": "Search my tickets",
+        "dateFrom": "From date",
+        "dateTo": "To date",
+        "allCategories": "All categories",
+        "allStatuses": "All statuses",
+        "selectedCategory": "Selected category",
+        "search": "Search",
+        "clear": "Clear",
+        "found_one": "Found 1 ticket.",
+        "found_two": "Found 2 tickets.",
+        "found_other": "Found {{count}} tickets.",
+        "noMatches": "No tickets match your search."
       }
     },
     "urgent": {

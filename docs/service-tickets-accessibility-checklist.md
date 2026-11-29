@@ -24,7 +24,7 @@ Requirements covered: R23.1 to R23.15, R8.9 (layout from 320 px), R12.5 and R17.
 |---|---|---|
 | Resident A, state **initial password** (1234) | Forced change-password screen | Create in Management, Customers, "New customer". New customers must change the password at first sign-in. |
 | Resident B, password already changed, with **no tickets** | Empty ticket list | |
-| Resident C, password already changed, with **at least 3 tickets** in different statuses (received, in progress, resolved, cancelled), at least one marked **urgent**, and one with a **photo** and one without | List, detail, cancel dialog | Use a JPEG under 10 MB for the photo. |
+| Resident C, password already changed, with **at least 3 tickets** in different statuses (received, in progress, resolved, cancelled), at least one marked **urgent**, and one with a **photo** and one without | List, detail, cancel dialog, list filters (P3f) | Use a JPEG under 10 MB for the photo. For P3f the tickets also need at least two categories, two different apartment numbers and two different opening dates. |
 | Staff: role `admin` or `operations_admin` | All Management screens | |
 | Staff: role `technician` | Not-authorized and "not available" checks, and the Resolve form (M3r) | A technician sees no configuration screens (also not Settlements, Replaceable parts or Branding). A technician can resolve a ticket and choose parts but cannot add parts. |
 | Staff: a role outside admin, operations_admin and technician (for example accounting) | "Not authorized" screen | Optional but required for the not-authorized row. |
@@ -67,6 +67,7 @@ Portal screens are under `/service`. Management screens are under `/tickets`.
 | P2 | Forced change-password | `/service` (signed in as Resident A) | Sign in as Resident A. |
 | P3 | Ticket list with tickets | `/service` | Sign in as Resident C. |
 | P3e | Ticket list, empty | `/service` | Sign in as Resident B. |
+| P3f | Ticket list search and status filters | `/service`, `/service?status=closed` | Sign in as Resident C. The form above the list. |
 | P4 | New ticket form | `/service/new` | "New ticket" / "קריאה חדשה". |
 | P4e | New ticket form with validation errors | `/service/new` | Press "Send ticket" / "שליחת הקריאה" with the required fields empty. |
 | P4s | Settlement selection dialog | `/service/new` | Activate the City / ישוב control while at least one settlement is active. |
@@ -269,6 +270,21 @@ Common: A, B, C, D6, D7, E, F, G, H, I.
 - [ ] Pagination (if more than one page; add enough tickets or lower the page size in the test environment): the navigation is "List pages" / "עמודי הרשימה", the buttons read "Previous" and "Next", and "Page 1 of 2" is read. After changing page, focus goes to the `h1`.
 - [ ] A page number that does not exist in the address shows "That page is not available. Showing page N." and the message is read.
 
+### P3f. Ticket list search and status filters (Resident C)
+
+Common: A, B, C, D4, D7, E, F, G, H, I. Requirements R12.12 and R23. Check it in Hebrew (RTL) and in English, and at 320 px and at 200 % text zoom.
+
+- [ ] The form above the list is a search landmark named "Search my tickets" / "חיפוש בקריאות שלי" (it appears in the landmark list, A3). There is still exactly one `h1`, "My tickets" / "הקריאות שלי".
+- [ ] Every control has a visible label that is read on focus: "From date" / "מתאריך", "To date" / "עד תאריך", "Apartment number" / "מספר דירה", "Category" / "קטגוריה", "Status" / "סטטוס". The two date fields are native date controls and can be set with the keyboard. The apartment field stops at 20 characters.
+- [ ] The category select lists "All categories" / "כל הקטגוריות" first and then only the active categories, in the current language. The status select lists "All statuses" / "כל הסטטוסים", then Received, In Progress, Resolved, Cancelled (נקלטה במערכת, בטיפול, טופלה, בוטלה). The "closed" status reads "Resolved" / "טופלה".
+- [ ] The buttons "Search" / "חיפוש" and "Clear" / "ניקוי" have visible text, are at least 44 by 44 (G), and are reached in the order From date, To date, Apartment number, Category, Status, Search, Clear. Enter in the apartment field runs the search.
+- [ ] After "Search" the list shows only the matching tickets and the live region reads "Found N tickets." / "נמצאו N קריאות." without moving focus, like the other messages of section D. The count is read once, not again at the next 30-second reload (D7). Searching again with unchanged values also reads the count.
+- [ ] A search with no match shows "No tickets match your search." / "לא נמצאו קריאות התואמות לחיפוש." (read in the live region as well), not "You have no service tickets yet.", and the form stays so the search can be changed.
+- [ ] "Clear" empties every field, shows the full list, and reads the count.
+- [ ] The filters are in the address (for example `?status=closed&apartment=12`). Reload keeps the values in the form and the filtered list. The browser Back button returns to the earlier search and the form shows its values. A new search goes back to page 1 (when there is more than one page) and the page links keep the filters.
+- [ ] A start date after the end date: the error "Error: The date range is not valid. …" / "שגיאה: טווח התאריכים אינו תקין. …" shows below the two date fields, the fields are marked invalid, and the screen reader reads the error when the field is focused (`aria-describedby`) and in the live region. It does not show the "Could not load your tickets." message, and the list is not retried every 30 seconds. Change a date and search again: the error goes.
+- [ ] A hand-edited address with an unknown category (`?category_id=zzz`) shows the error "One of the selected filters is not valid." below the apartment, category and status fields, and the category select shows "Selected category" / "הקטגוריה שנבחרה", not "All categories".
+- [ ] In Hebrew the form fields, labels and buttons are mirrored (first field on the right), and the date and apartment values are not scrambled. At 320 px and at 200 % zoom the fields stack and nothing is cut off or overlaps.
 ### P3e. Ticket list, empty (Resident B)
 
 Common: A, B, C, E, F, G, H.

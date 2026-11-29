@@ -86,6 +86,20 @@
         "previous": "הקודם",
         "next": "הבא",
         "page": "עמוד {{page}} מתוך {{pages}}"
+      },
+      "filters": {
+        "title": "חיפוש בקריאות שלי",
+        "dateFrom": "מתאריך",
+        "dateTo": "עד תאריך",
+        "allCategories": "כל הקטגוריות",
+        "allStatuses": "כל הסטטוסים",
+        "selectedCategory": "הקטגוריה שנבחרה",
+        "search": "חיפוש",
+        "clear": "ניקוי",
+        "found_one": "נמצאה קריאה אחת.",
+        "found_two": "נמצאו שתי קריאות.",
+        "found_other": "נמצאו {{count}} קריאות.",
+        "noMatches": "לא נמצאו קריאות התואמות לחיפוש."
       }
     },
     "urgent": {
