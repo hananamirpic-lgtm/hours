@@ -80,6 +80,10 @@ export const ERROR_CODES = [
   'logo_dimensions_too_large',
   'logo_too_large',
   'export_too_large',
+  // New-ticket e-mail settings
+  'invalid_notify_email',
+  'too_many_notify_emails',
+  'invalid_notify_mode',
   // Server
   'service_unavailable',
   'photo_storage_unavailable',

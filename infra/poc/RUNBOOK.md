@@ -331,7 +331,7 @@ and the back-out notes are in 12.9 and 12.10.
 
 ### 12.1 Settings
 
-The 13 `SERVICE_*` settings live in `infra/poc/.env.prod` (template: `infra/poc/.env.prod.example`;
+The 15 `SERVICE_*` settings live in `infra/poc/.env.prod` (template: `infra/poc/.env.prod.example`;
 the dev equivalents are in `docker-compose.yml` and `.env.example`).
 
 | Setting | Default | Note |
@@ -345,9 +345,10 @@ the dev equivalents are in `docker-compose.yml` and `.env.example`).
 | `SERVICE_SIGNIN_LOCK_ATTEMPTS` / `_LOCK_SECONDS` | `5` / `900` | Per-phone sign-in lock. |
 | `SERVICE_CLIENT_IP_HEADER` | `CloudFront-Viewer-Address` | Trusted only from a peer inside the CIDR list below. |
 | `SERVICE_TRUSTED_PROXY_CIDRS` | private ranges (see the file) | Caddy on the Docker network. |
+| `SERVICE_SMTP_USERNAME` / `SERVICE_SMTP_PASSWORD` | empty / empty | SES SMTP credentials for the new-ticket e-mail to staff (12.13). Empty username: plain SMTP, as to MailHog. **Secrets**: the password is never logged and never in a response. |
 
-A rate or lifetime value that is not a positive integer falls back to its default. There is no new
-secret: the customer-token key is derived from `JWT_SECRET_KEY`.
+A rate or lifetime value that is not a positive integer falls back to its default. The customer-token key
+is derived from `JWT_SECRET_KEY`; the only secret of the ticket system is the SMTP password of 12.13.
 
 **Always run compose by hand with `--env-file infra/poc/.env.prod`.** The base `docker-compose.yml`
 lists each `SERVICE_*` variable under `api.environment`, and those entries win over the `env_file`
@@ -808,6 +809,34 @@ for the current filters (not only the visible page).
 - Excel opens the file with the sheet right to left for the Hebrew language of the screen. Cells that begin with
   `=`, `+`, `-` or `@` are written with a leading single quote so no formula runs.
 
+### 12.13 E-mail to staff for new tickets (Amazon SES)
+
+When a resident submits a ticket, the API can send one plain-text e-mail to up to three addresses that Config_Staff (admin
+and operations admin) enter in the application. A ticket that staff open for a resident sends nothing. The e-mail has the
+ticket number, an urgent marker, settlement, apartment, category and the description (cut to 500 characters). It never
+has the resident's name or phone number. It carries no link, because the application's public URL is kept in the Hours
+settings table, which the ticket system does not read. Nothing is sent while no address is entered. The send runs after the
+ticket is saved and never delays or fails the submission; a failure is logged with the ticket number only.
+
+Set up once:
+
+1. **SES sender**: in SES (region `il-central-1`) verify the address or domain that `SMTP_FROM_ADDRESS` uses. SES refuses
+   mail from an unverified sender.
+2. **Sandbox**: while the account is in the SES sandbox, every recipient address must be verified too, or the send is
+   refused. Ask for production access to send to any address.
+3. **Credentials**: SES -> SMTP settings -> Create SMTP credentials. Put the user name and password in `infra/poc/.env.prod` as
+   `SERVICE_SMTP_USERNAME` and `SERVICE_SMTP_PASSWORD` (with `SMTP_HOST=email-smtp.il-central-1.amazonaws.com` and
+   `SMTP_PORT=587`). With a user name set, the API upgrades the connection with STARTTLS and logs in. Do not use a
+   password with a dollar sign unless you write it as two. Then recreate the api: `docker compose ... --env-file
+   infra/poc/.env.prod up -d --force-recreate api`.
+4. **Recipients**: an admin or operations admin sets the addresses and the mode (every new ticket, or urgent tickets only)
+   with `PUT /api/service/staff/notification-settings`, or on the Notifications screen once it exists.
+
+Test: set one verified address in the settings, submit a ticket as a resident, and look in that mailbox. Locally the same
+works against MailHog (http://localhost:8025) with an empty `SERVICE_SMTP_USERNAME`. If nothing arrives, read the api log:
+`docker compose logs api | grep "new-ticket e-mail"`. The line gives the ticket number and the error class
+(`SMTPRecipientsRefused` is an unverified recipient or sender, `SMTPAuthenticationError` wrong credentials,
+`TimeoutError` or `OSError` the network), never an address or the description.
 ---
 
 ## When the POC graduates to production

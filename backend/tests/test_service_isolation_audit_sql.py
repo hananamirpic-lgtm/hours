@@ -1612,6 +1612,27 @@ def _explicit_fixtures() -> dict[Key, list[Call]]:
         ),
     )
     add(
+        "GET",
+        "/staff/notification-settings",
+        Call("reads", 200, lambda w: as_staff(w, w.admin, "/staff/notification-settings")),
+    )
+    notification = {"notify_emails": ["Staff@Example.com"], "notify_mode": "urgent"}
+    add(
+        "PUT",
+        "/staff/notification-settings",
+        Call(
+            "sets", 200, lambda w: as_staff(w, w.ops, "/staff/notification-settings", json=notification)
+        ),
+        Call(
+            "a bad address",
+            422,
+            lambda w: as_staff(
+                w, w.ops, "/staff/notification-settings", json={**notification, "notify_emails": ["x"]}
+            ),
+            "invalid_notify_email",
+        ),
+    )
+    add(
         "PUT",
         "/staff/labels",
         Call(

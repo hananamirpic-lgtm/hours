@@ -738,6 +738,9 @@
     "logo_dimensions_too_large": "The logo dimensions are too large. Choose a smaller image.",
     "logo_too_large": "The logo is too large. Choose a file of up to 1 MB.",
     "export_too_large": "The report has too many tickets to export. Narrow the filters.",
+    "invalid_notify_email": "Enter a valid e-mail address, for example name@example.com.",
+    "too_many_notify_emails": "Enter at most 3 e-mail addresses.",
+    "invalid_notify_mode": "Choose whether to send an e-mail for every new ticket or only for urgent tickets.",
     "service_unavailable": "The service is not available at the moment. Try again in a few moments.",
     "photo_storage_unavailable": "The photo could not be saved right now. Try again later."
   },

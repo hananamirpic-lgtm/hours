@@ -99,6 +99,11 @@ CODE_LOGO_DIMENSIONS_TOO_LARGE = "logo_dimensions_too_large"
 CODE_LOGO_TOO_LARGE = "logo_too_large"
 CODE_EXPORT_TOO_LARGE = "export_too_large"
 
+# --- New-ticket e-mail settings, task 30.27, requirement 32
+CODE_INVALID_NOTIFY_EMAIL = "invalid_notify_email"
+CODE_TOO_MANY_NOTIFY_EMAILS = "too_many_notify_emails"
+CODE_INVALID_NOTIFY_MODE = "invalid_notify_mode"
+
 # --- Server
 CODE_SERVICE_UNAVAILABLE = "service_unavailable"
 CODE_PHOTO_STORAGE_UNAVAILABLE = "photo_storage_unavailable"
@@ -186,6 +191,10 @@ ERROR_CODES: tuple[str, ...] = (
     CODE_LOGO_DIMENSIONS_TOO_LARGE,
     CODE_LOGO_TOO_LARGE,
     CODE_EXPORT_TOO_LARGE,
+    # New-ticket e-mail settings
+    CODE_INVALID_NOTIFY_EMAIL,
+    CODE_TOO_MANY_NOTIFY_EMAILS,
+    CODE_INVALID_NOTIFY_MODE,
     # Server
     CODE_SERVICE_UNAVAILABLE,
     CODE_PHOTO_STORAGE_UNAVAILABLE,

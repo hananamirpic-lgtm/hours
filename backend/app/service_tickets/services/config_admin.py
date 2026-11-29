@@ -64,6 +64,8 @@ from app.service_tickets.error_codes import (
     CODE_INVALID_LABEL_HE,
     CODE_INVALID_NAME_EN,
     CODE_INVALID_NAME_HE,
+    CODE_INVALID_NOTIFY_EMAIL,
+    CODE_INVALID_NOTIFY_MODE,
     CODE_INVALID_PART_NAME_EN,
     CODE_INVALID_PART_NAME_HE,
     CODE_INVALID_SETTLEMENT_NAME_EN,
@@ -71,11 +73,13 @@ from app.service_tickets.error_codes import (
     CODE_LAST_ACTIVE_CATEGORY,
     CODE_PART_NOT_FOUND,
     CODE_SETTLEMENT_NOT_FOUND,
+    CODE_TOO_MANY_NOTIFY_EMAILS,
     CODE_UNKNOWN_FIELD,
 )
-from app.service_tickets.grammars import fold_key
+from app.service_tickets.grammars import fold_key, normalize_notify_email
 from app.service_tickets.models import (
     FIELD_LABEL_KEYS,
+    NOTIFY_MODES,
     Branding,
     Category,
     FieldLabel,
@@ -94,6 +98,14 @@ SETTLEMENT_NAME_MAX_LENGTH = 100
 
 #: Longest company name, in characters, after trimming (Requirement 28.1).
 COMPANY_NAME_MAX_LENGTH = 100
+
+#: Most recipients of the new-ticket e-mail, and the mode a missing or unknown stored value reads as.
+NOTIFY_EMAILS_MAX = 3
+DEFAULT_NOTIFY_MODE = "all"
+
+#: The field names `ConfigValidationError.fields` uses for the two notification settings.
+FIELD_NOTIFY_EMAILS = "notify_emails"
+FIELD_NOTIFY_MODE = "notify_mode"
 
 #: The two results of `delete_named` and `delete_category`.
 REMOVED: Final = "removed"
@@ -256,6 +268,14 @@ class FormLabel:
 class FormSettings:
     description_required: bool
     photo_upload_enabled: bool
+
+
+@dataclass(frozen=True, slots=True)
+class NotificationSettings:
+    """The new-ticket e-mail settings: up to three recipients and when to send (task 30.27)."""
+
+    emails: tuple[str, ...]
+    mode: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -536,6 +556,67 @@ def update_service_settings(
         row.photo_upload_enabled = photo_upload_enabled
     session.flush()
     return row
+
+
+# --- new-ticket e-mail settings --------------------------------------------------------------------
+
+
+def get_notification_settings(session: Session) -> NotificationSettings:
+    """The recipients and the mode of the new-ticket e-mail (task 30.27). No row, or a row from before
+    migration 0015, reads as no recipient and `all`."""
+    row = get_service_settings(session)
+    stored = row.notify_emails or ""
+    return NotificationSettings(
+        emails=tuple(address for address in stored.split(",") if address),
+        mode=row.notify_mode if row.notify_mode in NOTIFY_MODES else DEFAULT_NOTIFY_MODE,
+    )
+
+
+def clean_notify_emails(raw: object) -> tuple[str, ...]:
+    """The addresses of a submitted list: trimmed, lower-cased, duplicates removed, blank entries dropped.
+
+    Raises `ConfigValidationError` with `invalid_notify_email` when `raw` is not a list or an entry is not
+    a valid address, and with `too_many_notify_emails` when more than three different addresses remain.
+    """
+    if not isinstance(raw, list):
+        raise ConfigValidationError({FIELD_NOTIFY_EMAILS: CODE_INVALID_NOTIFY_EMAIL})
+    cleaned: list[str] = []
+    for entry in raw:
+        if isinstance(entry, str) and not entry.strip():
+            continue  # an empty field of the form means "no address here"
+        address = normalize_notify_email(entry)
+        if address is None:
+            raise ConfigValidationError({FIELD_NOTIFY_EMAILS: CODE_INVALID_NOTIFY_EMAIL})
+        if address not in cleaned:
+            cleaned.append(address)
+    if len(cleaned) > NOTIFY_EMAILS_MAX:
+        raise ConfigValidationError({FIELD_NOTIFY_EMAILS: CODE_TOO_MANY_NOTIFY_EMAILS})
+    return tuple(cleaned)
+
+
+def update_notification_settings(
+    session: Session, *, emails: object, mode: object
+) -> NotificationSettings:
+    """Replace the recipients and the mode. Both are validated before anything is stored, and the failing
+    fields are reported together. The other settings of the row are not touched. Last save wins."""
+    failures: dict[str, str] = {}
+    cleaned: tuple[str, ...] = ()
+    try:
+        cleaned = clean_notify_emails(emails)
+    except ConfigValidationError as error:
+        failures.update(error.fields)
+    if not isinstance(mode, str) or mode not in NOTIFY_MODES:
+        failures[FIELD_NOTIFY_MODE] = CODE_INVALID_NOTIFY_MODE
+    if failures:
+        raise ConfigValidationError(failures)
+    row = session.get(ServiceSettings, 1, populate_existing=True, with_for_update=True)
+    if row is None:
+        row = ServiceSettings(id=1, description_required=True, photo_upload_enabled=True)
+        session.add(row)
+    row.notify_emails = ",".join(cleaned)
+    row.notify_mode = str(mode)
+    session.flush()
+    return NotificationSettings(emails=cleaned, mode=str(mode))
 
 
 # --- field labels --------------------------------------------------------------------------------

@@ -245,6 +245,18 @@ class SettingsUpdateRequest(_Request):
     photo_upload_enabled: StrictBool
 
 
+class NotificationSettingsRequest(_Request):
+    """`PUT /staff/notification-settings` (task 30.27): the recipients and the mode of the new-ticket e-mail.
+
+    Both values are `Any` and default to `None`, like the history body, so that a missing or malformed value
+    reaches the config service and gets `invalid_notify_email` or `invalid_notify_mode` under its field,
+    together with the other failing field, instead of a generic validation error.
+    """
+
+    notify_emails: Any = None
+    notify_mode: Any = None
+
+
 # --- shared small models
 
 
@@ -587,6 +599,16 @@ class LabelsResponse(_Response):
     """The seven field labels."""
 
     labels: dict[FieldLabelKey, LabelTexts]
+
+
+class NotificationSettingsResponse(_Response):
+    """`GET` and `PUT /staff/notification-settings`: up to three addresses, and `all` or `urgent`.
+
+    Staff only. Not part of `FormConfig`, so no customer response can carry an address (task 30.27).
+    """
+
+    notify_emails: list[str]
+    notify_mode: Literal["all", "urgent"]
 
 
 class SettingsResponse(_Response):

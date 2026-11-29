@@ -166,7 +166,7 @@ def test_the_names_the_design_fixes_are_present():
     assert metadata.tables["svc_signin_failures"].columns["id"].identity is not None
     assert {
         c.name for c in metadata.tables["svc_settings"].constraints if isinstance(c, CheckConstraint)
-    } == {"ck_svc_settings_id_is_one"}
+    } == {"ck_svc_settings_id_is_one", "ck_svc_settings_notify_mode_valid"}
 
 
 def test_the_0013_tables_carry_the_names_and_bounds_the_design_fixes():

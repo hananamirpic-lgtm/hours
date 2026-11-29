@@ -61,6 +61,7 @@ SERVICE_REVISION = "0011_service_tickets"
 STAFF_OPENED_REVISION = "0012_staff_opened_tickets"
 LISTS_REVISION = "0013_service_lists_branding"
 KIND_REVISION = "0014_history_entry_kind"
+NOTIFY_REVISION = "0015_notify_settings"
 OPENED_BY_COLUMN = "opened_by_username"
 LOCALITY_COLUMN = "locality_id"
 SVC_PREFIX = "svc_"
@@ -1032,11 +1033,12 @@ def _ticket_columns(connection: sa.Connection) -> list[tuple[Any, ...]]:
     )
 
 
-def test_the_migration_chain_runs_from_0010_through_0011_to_0013_and_0014(scratch: Scratch) -> None:
-    """The head is 0014 on 0013 on 0012 on 0011 on 0010, and a fresh upgrade to head lands on it."""
+def test_the_migration_chain_runs_from_0010_through_0011_to_0013_to_0015(scratch: Scratch) -> None:
+    """The head is 0015 on 0014 on 0013 on 0012 on 0011 on 0010, and a fresh upgrade to head lands on it."""
     script = ScriptDirectory.from_config(scratch.config)
-    assert script.get_heads() == [KIND_REVISION]
+    assert script.get_heads() == [NOTIFY_REVISION]
     for revision_id, parent in (
+        (NOTIFY_REVISION, KIND_REVISION),
         (KIND_REVISION, LISTS_REVISION),
         (LISTS_REVISION, STAFF_OPENED_REVISION),
         (STAFF_OPENED_REVISION, SERVICE_REVISION),
@@ -1048,7 +1050,7 @@ def test_the_migration_chain_runs_from_0010_through_0011_to_0013_and_0014(scratc
 
     command.upgrade(scratch.config, "head")
     with scratch.engine.connect() as connection:
-        assert _version(connection) == KIND_REVISION
+        assert _version(connection) == NOTIFY_REVISION
 
 
 def test_upgrade_adds_only_a_nullable_text_column_and_keeps_the_tickets(hours_database: Scratch) -> None:
@@ -1606,6 +1608,126 @@ def test_a_rerun_of_0014_keeps_the_kinds_already_stored(hours_database: Scratch)
         assert _version(connection) == KIND_REVISION
         assert _rows(connection, "SELECT entry_text, kind FROM svc_history_entries") == [
             ("Resident moved out", "cancellation")
+        ]
+        assert _service_snapshots(connection, SVC_TABLES) == snapshots_before
+        assert _inventory(connection) == inventory_before
+
+
+# --------------------------------------------------------------- 0015: the new-ticket e-mail settings
+
+_SET_NOTIFY = "UPDATE svc_settings SET notify_emails = 'a@example.com', notify_mode = 'urgent'"
+_NOTIFY_ROW = (
+    "SELECT id, description_required, photo_upload_enabled, notify_emails, notify_mode FROM svc_settings"
+)
+_NOTIFY_CHECK = (
+    "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
+    "WHERE conname = 'ck_svc_settings_notify_mode_valid'"
+)
+
+
+def test_upgrade_to_0015_adds_only_the_two_notify_columns_and_keeps_the_settings(
+    hours_database: Scratch,
+) -> None:
+    """Task 30.27: `notify_emails` ('' default) and `notify_mode` ('all', two-value check); nothing else."""
+    command.upgrade(hours_database.config, KIND_REVISION)
+    with hours_database.engine.begin() as connection:
+        _insert_customer_and_ticket(connection)
+        connection.execute(sa.text("UPDATE svc_settings SET description_required = false"))
+    with hours_database.engine.connect() as connection:
+        tables = _existing_tables(connection)
+        hours_tables = [name for name in tables if not name.startswith(SVC_PREFIX)]
+        columns_before = _table_columns(connection, "svc_settings")
+        inventory_before = _inventory(connection)
+        hours_before = _hours_snapshot(connection, hours_tables)
+        others = sorted(SVC_TABLES - {"svc_settings"})
+        other_before = {table: _table_snapshot(connection, table) for table in others}
+    assert "notify_emails" not in [row[0] for row in columns_before]
+
+    command.upgrade(hours_database.config, NOTIFY_REVISION)
+
+    with hours_database.engine.connect() as connection:
+        assert _version(connection) == NOTIFY_REVISION
+        assert _existing_tables(connection) == tables
+        assert _table_columns(connection, "svc_settings") == [
+            *columns_before,
+            ("notify_emails", "text", "NO", "''::text"),
+            ("notify_mode", "text", "NO", "'all'::text"),
+        ]
+        # The stored row keeps what it had; the new columns hold the defaults: nothing is sent yet.
+        assert _rows(connection, _NOTIFY_ROW) == [(1, False, True, "", "all")]
+        assert _inventory(connection) == inventory_before  # no relation, type, function or extension
+        assert {table: _table_snapshot(connection, table) for table in others} == other_before
+        hours_after = _hours_snapshot(connection, hours_tables)
+        assert _scalar(connection, _NOTIFY_CHECK) == (
+            "CHECK ((notify_mode = ANY (ARRAY['all'::text, 'urgent'::text])))"
+        )
+    _assert_hours_unchanged(hours_before, hours_after, "upgrade 0014 to 0015")
+
+
+def test_the_notify_mode_column_accepts_all_and_urgent_and_nothing_else(scratch: Scratch) -> None:
+    command.upgrade(scratch.config, "head")
+    with scratch.engine.begin() as connection:
+        connection.execute(sa.text("UPDATE svc_settings SET notify_mode = 'urgent'"))
+        assert _rows(connection, "SELECT notify_mode FROM svc_settings") == [("urgent",)]
+        connection.execute(sa.text("UPDATE svc_settings SET notify_emails = 'a@example.com,b@example.com'"))
+    for bad in ("", "ALL", "Urgent", "none", "x"):
+        with pytest.raises(sa.exc.IntegrityError), scratch.engine.begin() as connection:
+            connection.execute(sa.text("UPDATE svc_settings SET notify_mode = :mode"), {"mode": bad})
+    with pytest.raises(sa.exc.IntegrityError), scratch.engine.begin() as connection:
+        connection.execute(sa.text("UPDATE svc_settings SET notify_mode = NULL"))
+    with pytest.raises(sa.exc.IntegrityError), scratch.engine.begin() as connection:
+        connection.execute(sa.text("UPDATE svc_settings SET notify_emails = NULL"))
+
+
+def test_downgrade_to_0014_removes_only_the_two_notify_columns(hours_database: Scratch) -> None:
+    """The columns go; the other settings, tickets and customers stay; every other object is as at 0014."""
+    command.upgrade(hours_database.config, KIND_REVISION)
+    with hours_database.engine.begin() as connection:
+        _insert_customer_and_ticket(connection)
+        _insert_history_entry(connection)
+        connection.execute(sa.text("UPDATE svc_settings SET photo_upload_enabled = false"))
+    with hours_database.engine.connect() as connection:
+        tables = _existing_tables(connection)
+        hours_tables = [name for name in tables if not name.startswith(SVC_PREFIX)]
+        hours_before = _hours_snapshot(connection, hours_tables)
+        snapshots_before = _service_snapshots(connection, SVC_TABLES)
+        service_before = _service_state(connection)
+        inventory_before = _inventory(connection)
+
+    command.upgrade(hours_database.config, NOTIFY_REVISION)
+    with hours_database.engine.begin() as connection:
+        connection.execute(sa.text(_SET_NOTIFY))
+    command.downgrade(hours_database.config, KIND_REVISION)
+
+    with hours_database.engine.connect() as connection:
+        assert _version(connection) == KIND_REVISION
+        assert _existing_tables(connection) == tables
+        assert _service_snapshots(connection, SVC_TABLES) == snapshots_before
+        assert _service_state(connection) == service_before
+        assert _scalar(connection, "SELECT count(*) FROM svc_tickets") == 1
+        hours_after = _hours_snapshot(connection, hours_tables)
+        inventory_after = _inventory(connection)
+
+    _assert_hours_unchanged(hours_before, hours_after, "downgrade 0015 to 0014")
+    assert inventory_after == inventory_before
+
+
+def test_a_rerun_of_0015_keeps_the_addresses_and_the_mode_already_stored(hours_database: Scratch) -> None:
+    """Deploy-order safety: a restored 0015-era database with an older version upgrades and keeps its data."""
+    command.upgrade(hours_database.config, NOTIFY_REVISION)
+    with hours_database.engine.begin() as connection:
+        connection.execute(sa.text(_SET_NOTIFY))
+    with hours_database.engine.connect() as connection:
+        snapshots_before = _service_snapshots(connection, SVC_TABLES)
+        inventory_before = _inventory(connection)
+
+    command.stamp(hours_database.config, KIND_REVISION)
+    command.upgrade(hours_database.config, NOTIFY_REVISION)
+
+    with hours_database.engine.connect() as connection:
+        assert _version(connection) == NOTIFY_REVISION
+        assert _rows(connection, "SELECT notify_emails, notify_mode FROM svc_settings") == [
+            ("a@example.com", "urgent")
         ]
         assert _service_snapshots(connection, SVC_TABLES) == snapshots_before
         assert _inventory(connection) == inventory_before

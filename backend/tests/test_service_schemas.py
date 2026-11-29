@@ -619,6 +619,7 @@ def test_the_module_defines_exactly_these_models() -> None:
         "ReportTicketPage",
         "ReportTicketRow",
         "SettingsResponse",
+        "NotificationSettingsResponse",
         "StaffTicketDetail",
         "StaffTicketPage",
         "StaffTicketRow",
@@ -670,6 +671,7 @@ VALID_REQUESTS: dict[str, dict[str, Any]] = {
     "LabelTextsRequest": {"he": "עיר", "en": "City"},
     "LabelsUpdateRequest": {"labels": {"city": {"he": "עיר", "en": "City"}}},
     "SettingsUpdateRequest": {"description_required": True, "photo_upload_enabled": False},
+    "NotificationSettingsRequest": {"notify_emails": ["a@example.com"], "notify_mode": "all"},
 }
 
 

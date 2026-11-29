@@ -49,13 +49,14 @@ message or a response.
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from http import HTTPStatus
 from typing import Annotated, Any
 
 import anyio
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict
 from python_multipart.exceptions import FormParserError
 from sqlalchemy import select, update
@@ -64,6 +65,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import FormData, UploadFile
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.service_tickets import notify
 from app.service_tickets.api import limits
 from app.service_tickets.api.deps import (
     CustomerPrincipal,
@@ -582,12 +584,19 @@ def _store_ticket(
     allocator: Allocator | None,
     store: PhotoStore,
     opened_by_username: str | None = None,
+    on_created: Callable[[notify.NewTicketNotice], None] | None = None,
 ) -> int:
     """Validate, decode the photo, then allocate, store, insert and commit.
 
     Runs in a worker thread: it uses the blocking session, and decoding is CPU bound. Every failure of
     the fields and of the photo is collected into one 422; nothing is allocated or stored until there
     is none.
+
+    `on_created` is the new-ticket e-mail hook (task 30.27, R32). Only the resident's submission passes
+    it; the staff router does not, so a ticket a staff member opens never notifies. The notice is read
+    here, before the commit, into a plain dataclass; `on_created` is called with it only after the commit
+    has returned, and queues the send, so nothing is sent inside the ticket transaction and no ORM object
+    leaves this thread.
     """
     form = config_admin.get_form_config(session)
     active_category_ids = {category.id for category in form.categories}
@@ -607,7 +616,44 @@ def _store_ticket(
     if problems or clean is None:
         session.rollback()
         raise service_error(HTTPStatus.UNPROCESSABLE_ENTITY, fields=problems)
-    return _insert_ticket(session, customer_id, clean, photo, allocator, store, opened_by_username)
+    notice = _draft_notice(session, form, clean) if on_created is not None else None
+    number = _insert_ticket(session, customer_id, clean, photo, allocator, store, opened_by_username)
+    if notice is not None and on_created is not None:
+        on_created(replace(notice, ticket_number=number))
+    return number
+
+
+def _draft_notice(
+    session: Session, form: config_admin.FormConfig, clean: CleanSubmission
+) -> notify.NewTicketNotice | None:
+    """The new-ticket e-mail for this submission without its number, or `None` when nothing is to be sent
+    (no address set, or mode `urgent` for a ticket that is not urgent). Plain values only: no phone number,
+    no customer name, no ORM object."""
+    settings = config_admin.get_notification_settings(session)
+    if not notify.should_notify(settings.emails, settings.mode, clean.urgent):
+        return None
+    category = next((c for c in form.categories if c.id == clean.category_id), None)
+    return notify.NewTicketNotice(
+        ticket_number=0,
+        urgent=clean.urgent,
+        city=clean.city,
+        apartment=clean.apartment,
+        category_he=category.name_he if category is not None else "",
+        category_en=category.name_en if category is not None else "",
+        description=clean.description,
+        recipients=settings.emails,
+    )
+
+
+def get_notice_sender() -> notify.NoticeSender:
+    """The function that sends a new-ticket e-mail. A dependency so that tests can supply a fake transport.
+
+    The default reads the SMTP settings of the application when it runs, on the background thread.
+    """
+    return notify.send_with_app_settings
+
+
+NoticeSenderDep = Annotated[notify.NoticeSender, Depends(get_notice_sender)]
 
 
 @router.post("/tickets", response_model=TicketCreated, status_code=HTTPStatus.CREATED)
@@ -619,8 +665,14 @@ async def submit_ticket(
     store: PhotoStoreDep,
     config: ServiceConfigDep,
     clock: ClockDep,
+    background: BackgroundTasks,
+    sender: NoticeSenderDep,
 ) -> TicketCreated:
     """Open a ticket from a `multipart/form-data` form (R9, R11, R22.2).
+
+    New-ticket e-mail (task 30.27, R32): when the ticket is committed and staff set an address, the send is
+    queued as a background task. It runs after the 201 has been sent, swallows every failure, and cannot
+    change the response.
 
     Submission slot (R22.2). Once the customer is authenticated and past the password gate, and before
     the form is read, one slot of the customer's submission window is reserved (`take_submit_slot`). A full
@@ -659,7 +711,15 @@ async def submit_ticket(
             files = await _read_file_parts(form)
             values = _submission_values(form)
             number = await run_in_threadpool(
-                _store_ticket, session, customer_id, values, files, allocator, store
+                _store_ticket,
+                session,
+                customer_id,
+                values,
+                files,
+                allocator,
+                store,
+                None,
+                lambda notice: background.add_task(sender, notice),
             )
             created = True  # the commit is done: the slot stays taken for the rest of the window
         finally:

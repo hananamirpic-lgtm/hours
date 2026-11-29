@@ -251,6 +251,39 @@ def parse_uuid_filter(raw: str | None) -> uuid.UUID | None:
     return parsed
 
 
+#: Longest e-mail address (RFC 5321 path limit) and longest local part, in characters.
+NOTIFY_EMAIL_MAX_LENGTH = 254
+NOTIFY_EMAIL_LOCAL_MAX_LENGTH = 64
+
+# A deliberately narrow, ASCII-only address: dot-separated runs of letters, digits and `_ + % -` before the
+# `@`, and dot-separated host labels (letters, digits and inner hyphens, 1 to 63 characters) with an
+# alphabetic top-level label of 2 to 63 letters after it. Quotes, spaces, angle brackets, commas,
+# semicolons, control characters and every non-ASCII character are outside it, so a valid address cannot
+# carry a second recipient or a header line break.
+_NOTIFY_EMAIL = re.compile(
+    r"[a-z0-9_+%-]+(?:\.[a-z0-9_+%-]+)*"
+    r"@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}"
+)
+
+
+def normalize_notify_email(raw: object) -> str | None:
+    """The trimmed, lower-cased address when `raw` is a valid one, else `None` (task 30.27).
+
+    Not a string, empty after trimming, longer than 254 characters (or 64 before the `@`) or outside the
+    narrow grammar above gives `None`. The result is what is stored and what is sent to.
+    """
+    if not isinstance(raw, str):
+        return None
+    text = raw.strip().lower()
+    if not text or len(text) > NOTIFY_EMAIL_MAX_LENGTH or not text.isascii():
+        return None
+    if _NOTIFY_EMAIL.fullmatch(text) is None:
+        return None
+    if len(text.partition("@")[0]) > NOTIFY_EMAIL_LOCAL_MAX_LENGTH:
+        return None
+    return text
+
+
 def fold_key(value: str) -> str:
     """The comparison key for uniqueness checks: NFC, then trimmed, then case-folded.
 

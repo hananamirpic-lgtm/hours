@@ -80,6 +80,8 @@ from app.service_tickets.error_codes import (
     CODE_INVALID_LABEL_HE,
     CODE_INVALID_NAME_EN,
     CODE_INVALID_NAME_HE,
+    CODE_INVALID_NOTIFY_EMAIL,
+    CODE_INVALID_NOTIFY_MODE,
     CODE_INVALID_PAGE,
     CODE_INVALID_PART,
     CODE_INVALID_PART_NAME_EN,
@@ -100,6 +102,7 @@ from app.service_tickets.error_codes import (
     CODE_SETTLEMENT_NOT_FOUND,
     CODE_TICKET_NOT_FOUND,
     CODE_TICKET_STATUS_CHANGED,
+    CODE_TOO_MANY_NOTIFY_EMAILS,
     CODE_UNKNOWN_FIELD,
 )
 from app.service_tickets.grammars import (
@@ -149,6 +152,8 @@ from app.service_tickets.schemas import (
     LocalityRecord,
     LocalityRef,
     LocalityUpdateRequest,
+    NotificationSettingsRequest,
+    NotificationSettingsResponse,
     NumberWarning,
     PartCreateRequest,
     PartDeleteResult,
@@ -266,6 +271,10 @@ _ERROR_STATUS: dict[str, HTTPStatus] = {
     CODE_INVALID_PART_NAME_EN: HTTPStatus.UNPROCESSABLE_ENTITY,
     CODE_INVALID_LABEL_HE: HTTPStatus.UNPROCESSABLE_ENTITY,
     CODE_INVALID_LABEL_EN: HTTPStatus.UNPROCESSABLE_ENTITY,
+    # new-ticket e-mail settings (task 30.27, R32)
+    CODE_INVALID_NOTIFY_EMAIL: HTTPStatus.UNPROCESSABLE_ENTITY,
+    CODE_TOO_MANY_NOTIFY_EMAILS: HTTPStatus.UNPROCESSABLE_ENTITY,
+    CODE_INVALID_NOTIFY_MODE: HTTPStatus.UNPROCESSABLE_ENTITY,
     CODE_UNKNOWN_FIELD: HTTPStatus.UNPROCESSABLE_ENTITY,
 }
 
@@ -1103,6 +1112,45 @@ def update_settings(body: SettingsUpdateRequest, session: ServiceSession) -> Set
             photo_upload_enabled=body.photo_upload_enabled,
         )
         out = _settings_out(row)
+    session.commit()
+    return out
+
+
+def _notification_settings_out(settings: config_service.NotificationSettings) -> NotificationSettingsResponse:
+    return NotificationSettingsResponse(
+        notify_emails=list(settings.emails),
+        notify_mode=settings.mode,  # type: ignore[arg-type]  # `all` or `urgent`, checked by the service
+    )
+
+
+@router.get(
+    "/notification-settings",
+    response_model=NotificationSettingsResponse,
+    dependencies=[Depends(config_staff_principal)],
+)
+def get_notification_settings(session: ServiceSession) -> NotificationSettingsResponse:
+    """The recipients (0 to 3 addresses) and the mode (`all` or `urgent`) of the new-ticket e-mail.
+    Configuration staff only: a technician gets 403 (R32.2)."""
+    with _domain_errors(session):
+        return _notification_settings_out(config_service.get_notification_settings(session))
+
+
+@router.put(
+    "/notification-settings",
+    response_model=NotificationSettingsResponse,
+    dependencies=[Depends(config_staff_principal)],
+)
+def update_notification_settings(
+    body: NotificationSettingsRequest, session: ServiceSession
+) -> NotificationSettingsResponse:
+    """Replace the recipients and the mode. 422 `invalid_notify_email`, `too_many_notify_emails` or
+    `invalid_notify_mode` under `fields.notify_emails` and `fields.notify_mode`; nothing is stored then
+    (R32.2, R32.3)."""
+    with _domain_errors(session):
+        settings = config_service.update_notification_settings(
+            session, emails=body.notify_emails, mode=body.notify_mode
+        )
+        out = _notification_settings_out(settings)
     session.commit()
     return out
 
