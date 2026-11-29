@@ -79,7 +79,9 @@ from app.service_tickets.api.limits import ClockDep
 from app.service_tickets.api.route import CODE_INVALID_REQUEST, ServiceRoute
 from app.service_tickets.error_codes import (
     CODE_INVALID_CREDENTIALS,
+    CODE_INVALID_DATE_RANGE,
     CODE_INVALID_EXPECTED_STATUS,
+    CODE_INVALID_FILTER,
     CODE_INVALID_PAGE,
     CODE_INVALID_PASSWORD_FORMAT,
     CODE_INVALID_PHONE,
@@ -96,7 +98,15 @@ from app.service_tickets.error_codes import (
     CODE_TOO_MANY_PHOTOS,
     CODE_UNKNOWN_FIELD,
 )
-from app.service_tickets.grammars import GrammarError, parse_page, parse_ticket_number_path
+from app.service_tickets.grammars import (
+    GrammarError,
+    InvalidFilter,
+    parse_date_range,
+    parse_page,
+    parse_status_filter,
+    parse_ticket_number_path,
+    parse_uuid_filter,
+)
 from app.service_tickets.models import Category, Customer, Locality
 from app.service_tickets.photo import MAX_PHOTO_BYTES, PhotoError, ProcessedPhoto
 from app.service_tickets.photo_store import (
@@ -130,6 +140,7 @@ from app.service_tickets.services.numbering import (
     allocate_ticket_number,
 )
 from app.service_tickets.services.tickets import (
+    APARTMENT_MAX_LENGTH,
     FIELD_PHOTO,
     CleanSubmission,
     SubmissionValidationError,
@@ -149,6 +160,9 @@ _ERROR_STATUS: dict[str, HTTPStatus] = {
     CODE_INVALID_TOKEN: HTTPStatus.UNAUTHORIZED,
     # Tickets (task 13.3).
     CODE_INVALID_PAGE: HTTPStatus.UNPROCESSABLE_ENTITY,
+    # List filters (task 30.21): the same codes as the staff list.
+    CODE_INVALID_DATE_RANGE: HTTPStatus.UNPROCESSABLE_ENTITY,
+    CODE_INVALID_FILTER: HTTPStatus.UNPROCESSABLE_ENTITY,
     CODE_TICKET_NOT_FOUND: HTTPStatus.NOT_FOUND,
     CODE_INVALID_EXPECTED_STATUS: HTTPStatus.UNPROCESSABLE_ENTITY,
     CODE_TICKET_STATUS_CHANGED: HTTPStatus.CONFLICT,
@@ -656,21 +670,53 @@ async def submit_ticket(
     return TicketCreated(ticket_number=number)
 
 
+def _apartment_filter(raw: str | None) -> str | None:
+    """The apartment search text: trimmed; absent or blank is no filter. Longer than the apartment
+    field itself (`APARTMENT_MAX_LENGTH`) can match nothing and is `invalid_filter`."""
+    if raw is None:
+        return None
+    text = raw.strip()
+    if not text:
+        return None
+    if len(text) > APARTMENT_MAX_LENGTH:
+        raise InvalidFilter
+    return text
+
+
 @router.get("/tickets", response_model=CustomerTicketPage)
 def list_tickets(
     principal: CustomerPrincipalDep,
     session: ServiceSession,
     page: Annotated[str | None, Query()] = None,
+    status: Annotated[list[str] | None, Query()] = None,
+    category_id: Annotated[str | None, Query()] = None,
+    apartment: Annotated[str | None, Query()] = None,
+    date_from: Annotated[str | None, Query()] = None,
+    date_to: Annotated[str | None, Query()] = None,
 ) -> CustomerTicketPage:
-    """One page (50) of the customer's own tickets, newest first (R12.1, R12.9).
+    """One page (50) of the customer's own tickets, newest first (R12.1, R12.9, R12.12).
 
-    `page` is a raw string parsed by `parse_page`, so every failure is `invalid_page`.
+    Every parameter is a raw string parsed by the same `grammars` functions as the staff list, so the
+    codes match it: `invalid_page`, `invalid_date_range` (`date_from` / `date_to`), `invalid_filter`
+    (`status`, `category_id`, `apartment`). The owner always comes from the token; the filters only
+    narrow the caller's own tickets. An unknown or inactive `category_id` matches nothing.
     """
     try:
         number = parse_page(page)
+        statuses = parse_status_filter(status)
+        start, end = parse_date_range(date_from, date_to)
+        result = ticket_queries.list_customer_tickets(
+            session,
+            principal.customer_id,
+            page=number,
+            statuses=statuses,
+            category_id=parse_uuid_filter(category_id),
+            apartment=_apartment_filter(apartment),
+            date_from=start,
+            date_to=end,
+        )
     except GrammarError as error:
         raise _error(error.code) from error
-    result = ticket_queries.list_customer_tickets(session, principal.customer_id, page=number)
     return CustomerTicketPage(
         items=[_ticket_row(item) for item in result.items],
         page=result.page,

@@ -237,6 +237,20 @@ def parse_uuid_path(raw: str) -> uuid.UUID | None:
     return uuid.UUID(raw)
 
 
+def parse_uuid_filter(raw: str | None) -> uuid.UUID | None:
+    """An id list filter (`category_id`, `locality_id`): absent or blank is no filter (`None`).
+
+    The value is trimmed and must then be a canonical UUID (`parse_uuid_path`); anything else raises
+    `InvalidFilter`. Whether the id names a row is the caller's question.
+    """
+    if raw is None or not raw.strip():
+        return None
+    parsed = parse_uuid_path(raw.strip())
+    if parsed is None:
+        raise InvalidFilter
+    return parsed
+
+
 def fold_key(value: str) -> str:
     """The comparison key for uniqueness checks: NFC, then trimmed, then case-folded.
 

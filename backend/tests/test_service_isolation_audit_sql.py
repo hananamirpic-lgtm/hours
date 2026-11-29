@@ -876,10 +876,40 @@ def _explicit_fixtures() -> dict[Key, list[Call]]:
         "/tickets",
         Call("own tickets", 200, lambda w: as_customer(w, w.cust, "/tickets", params={"page": "1"})),
         Call(
+            "own tickets, every filter (task 30.21)",
+            200,
+            lambda w: as_customer(
+                w,
+                w.cust,
+                "/tickets",
+                params={
+                    "status": "received,in_progress",
+                    "category_id": str(uuid.uuid4()),
+                    "apartment": "1",
+                    "date_from": "2025-01-01",
+                    "date_to": "2099-12-31",
+                },
+            ),
+        ),
+        Call(
             "invalid page",
             422,
             lambda w: as_customer(w, w.cust, "/tickets", params={"page": "0"}),
             "invalid_page",
+        ),
+        Call(
+            "invalid status filter",
+            422,
+            lambda w: as_customer(w, w.cust, "/tickets", params={"status": "pending"}),
+            "invalid_filter",
+        ),
+        Call(
+            "invalid date range",
+            422,
+            lambda w: as_customer(
+                w, w.cust, "/tickets", params={"date_from": "2025-03-10", "date_to": "2025-03-09"}
+            ),
+            "invalid_date_range",
         ),
         Call("a password change is owed", 403, lambda w: as_customer(w, w.owing, "/tickets"), owed),
     )

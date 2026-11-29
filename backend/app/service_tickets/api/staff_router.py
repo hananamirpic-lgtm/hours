@@ -111,6 +111,7 @@ from app.service_tickets.grammars import (
     parse_status_filter,
     parse_ticket_number_path,
     parse_ticket_search,
+    parse_uuid_filter,
     parse_uuid_path,
 )
 from app.service_tickets.models import (
@@ -328,24 +329,16 @@ def _flag(raw: str | None) -> bool:
 
 
 def _category_filter(raw: str | None) -> uuid.UUID | None:
-    """The category filter: absent or blank is no filter; text that is not a UUID is `invalid_filter`."""
-    if raw is None or not raw.strip():
-        return None
-    category_id = parse_uuid_path(raw.strip())
-    if category_id is None:
-        raise InvalidFilter
-    return category_id
+    """The category filter: absent or blank is no filter; text that is not a UUID is `invalid_filter`.
+
+    The customer list (`customer_router.list_tickets`) parses its `category_id` with the same function."""
+    return parse_uuid_filter(raw)
 
 
 def _locality_filter(raw: str | None) -> uuid.UUID | None:
     """The settlement filter (R30.7): absent or blank is no filter; text that is not a UUID is
     `invalid_filter`. An id that names no settlement is `invalid_filter` in the query service."""
-    if raw is None or not raw.strip():
-        return None
-    locality_id = parse_uuid_path(raw.strip())
-    if locality_id is None:
-        raise InvalidFilter
-    return locality_id
+    return parse_uuid_filter(raw)
 
 
 # --- result dataclass -> response model
