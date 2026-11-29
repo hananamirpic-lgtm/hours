@@ -10,6 +10,18 @@ import he from '@/i18n/locales/he/service.json';
 import { StaffApiError } from '../api/staff';
 import type { StaffHistoryEntry, StaffTicketDetail, TicketStatus } from '../api/staffTypes';
 import {
+  CANCEL_REASON_MAX,
+  cancelFailureOf,
+  cancelStatusBody,
+  canStaffCancel,
+  entryAuthorKey,
+  isCancellationEntry,
+  localFailure,
+  reasonErrorKey,
+  validateReason,
+} from './cancelModel';
+import { CancelDialogView, cancelDialogIds, type CancelDialogViewProps } from './cancelSections';
+import {
   actionKey,
   addFormValues,
   allowedTargets,
@@ -673,5 +685,297 @@ describe('TicketFields opened-by line (R26.7)', () => {
     );
     expect(markup).not.toContain('<b>x</b>');
     expect(markup).toContain('Opened by staff: &lt;b&gt;x&lt;/b&gt;');
+  });
+});
+
+// --- staff cancel with a reason (task 30.24; R13.11 to R13.15) ---------------------------------------
+
+const ALL_STATUSES: readonly TicketStatus[] = ['received', 'in_progress', 'closed', 'cancelled'];
+
+describe('canStaffCancel (R13.15)', () => {
+  it('is true only while the status is received or in progress', () => {
+    expect(ALL_STATUSES.filter(canStaffCancel)).toEqual(['received', 'in_progress']);
+  });
+
+  it('does not change what the other status actions offer', () => {
+    expect(allowedTargets('received')).toEqual(['in_progress']);
+    expect(allowedTargets('in_progress')).toEqual(['closed']);
+    expect(allowedTargets('cancelled')).toEqual([]);
+  });
+});
+
+describe('validateReason and cancelStatusBody (R13.11, R13.13)', () => {
+  it('requires text after trimming, up to 1000 characters', () => {
+    expect(validateReason('')).toBe('invalid_history_text');
+    expect(validateReason(' \n\t ')).toBe('invalid_history_text');
+    expect(validateReason('x')).toBeNull();
+    expect(validateReason('x'.repeat(CANCEL_REASON_MAX))).toBeNull();
+    expect(validateReason(`  ${'x'.repeat(CANCEL_REASON_MAX)}  `)).toBeNull();
+    expect(validateReason('x'.repeat(CANCEL_REASON_MAX + 1))).toBe('invalid_history_text');
+  });
+
+  it('counts the trimmed text, so a reason of only spaces and a reason of 1000 characters differ', () => {
+    expect(CANCEL_REASON_MAX).toBe(1000);
+    expect(validateReason(`${' '.repeat(5)}a${' '.repeat(5)}`)).toBeNull();
+  });
+
+  it('sends the displayed status, the target cancelled and the trimmed reason, and nothing else', () => {
+    expect(cancelStatusBody('received', '  Duplicate ticket \n')).toEqual({
+      expected_status: 'received',
+      target_status: 'cancelled',
+      cancellation: { reason: 'Duplicate ticket' },
+    });
+    const body = cancelStatusBody('in_progress', 'x');
+    expect(body.expected_status).toBe('in_progress');
+    expect(Object.keys(body).sort()).toEqual(['cancellation', 'expected_status', 'target_status']);
+    expect(body).not.toHaveProperty('resolution');
+    expect(body).not.toHaveProperty('assigned_technician_name');
+  });
+});
+
+describe('cancelFailureOf (R13.13, R14.4, R13.9)', () => {
+  it('reads the reason code of a 422 from the fields map', () => {
+    const failure = cancelFailureOf(new StaffApiError('invalid_history_text', { reason: 'invalid_history_text' }));
+    expect(failure).toEqual({ reason: 'invalid_history_text', code: null, stale: false });
+  });
+
+  it('treats invalid_history_text without fields as a reason failure too', () => {
+    expect(cancelFailureOf(new StaffApiError('invalid_history_text'))).toEqual({
+      reason: 'invalid_history_text',
+      code: null,
+      stale: false,
+    });
+  });
+
+  it.each(['ticket_status_changed', 'invalid_transition', 'ticket_not_found'])('marks %s as stale, so the page reloads the ticket', (code) => {
+    expect(cancelFailureOf(new StaffApiError(code))).toEqual({ reason: null, code, stale: true });
+  });
+
+  it.each(['insufficient_role', 'not_authenticated', 'unknown_field', 'rate_limited'])('keeps %s in the dialog as a form-level code', (code) => {
+    expect(cancelFailureOf(new StaffApiError(code))).toEqual({ reason: null, code, stale: false });
+  });
+
+  it('maps any other failure, including a network failure, to generic', () => {
+    expect(cancelFailureOf(new TypeError('Failed to fetch'))).toEqual({ reason: null, code: 'generic', stale: false });
+  });
+
+  it('shows the cancellation text for the reason field and the catalogue text for other codes', () => {
+    expect(reasonErrorKey('invalid_history_text')).toBe('management.ticket.cancel.reasonError');
+    expect(reasonErrorKey('ticket_status_changed')).toBe('errors.ticket_status_changed');
+    expect(reasonErrorKey('no_such_code')).toBe('errors.generic');
+    expect(en.management.ticket.cancel.reasonError).toBe('Enter the reason for the cancellation (up to 1000 characters).');
+  });
+});
+
+describe('cancellation history entries (R13.11)', () => {
+  it('tells a cancellation entry from a note, and an entry with no kind is a note', () => {
+    expect(isCancellationEntry(entryOf({ kind: 'cancellation' }))).toBe(true);
+    expect(isCancellationEntry(entryOf({ kind: 'note' }))).toBe(false);
+    expect(isCancellationEntry(entryOf())).toBe(false);
+    expect(entryAuthorKey(entryOf({ kind: 'cancellation' }))).toBe('management.ticket.history.cancelledBy');
+    expect(entryAuthorKey(entryOf())).toBe('management.ticket.history.by');
+  });
+
+  it.each(LANGUAGES)('labels the entry "Cancelled by <name>" and shows the reason as text, in %s', (language) => {
+    const entries = [
+      entryOf({ id: 'a', entry_text: 'NOTE', technician_name: 'Dana' }),
+      entryOf({ id: 'b', kind: 'cancellation', entry_text: 'Duplicate <b>ticket</b>', technician_name: 'avi', created_at: '2025-07-02T09:05:00Z' }),
+    ];
+    const markup = render(
+      language,
+      createElement(HistorySection, {
+        entries,
+        mode: { kind: 'closed' },
+        username: 'avi',
+        onOpenAdd: noop,
+        onOpenEdit: noop,
+        onClose: noop,
+        onSubmit: () => Promise.resolve(null),
+      }),
+    );
+    expectNoMissingKeys(markup);
+    expect(markup).toContain(language === 'en' ? 'Cancelled by avi' : 'בוטלה על ידי avi');
+    expect(markup).toContain(language === 'en' ? 'Technician: Dana' : 'טכנאי: Dana');
+    expect(markup).toContain('Duplicate &lt;b&gt;ticket&lt;/b&gt;');
+    expect(markup).not.toContain('<b>ticket</b>');
+    expect(markup.match(/Cancelled by|בוטלה על ידי/g)).toHaveLength(1);
+  });
+});
+
+describe('Cancel ticket button markup (R13.15)', () => {
+  function actions(status: TicketStatus, extra: Record<string, unknown> = {}): string {
+    return render(
+      'en',
+      createElement(StatusActions, {
+        ticketNumber: 12345,
+        status,
+        pending: null,
+        technicianName: '',
+        onTechnicianNameChange: noop,
+        onChange: noop,
+        failure: null,
+        onCancelTicket: noop,
+        ...extra,
+      }),
+    );
+  }
+
+  it.each(['received', 'in_progress'] as const)('shows "Cancel ticket…" for a %s ticket, with the dialog hint', (status) => {
+    const markup = actions(status);
+    expect(markup).toContain(en.management.ticket.cancel.open);
+    expect(markup).toContain('aria-haspopup="dialog"');
+    expect(markup).toContain('button--danger');
+  });
+
+  it.each(['closed', 'cancelled'] as const)('shows no cancel button for a %s ticket', (status) => {
+    expect(actions(status)).not.toContain(en.management.ticket.cancel.open);
+  });
+
+  it('shows no cancel button when the page offers no handler', () => {
+    expect(actions('received', { onCancelTicket: undefined })).not.toContain(en.management.ticket.cancel.open);
+  });
+
+  it('disables it while a status change is in flight', () => {
+    const markup = actions('received', { pending: 'in_progress' });
+    expect(markup).toMatch(/<button[^>]*aria-haspopup="dialog"[^>]*disabled|<button[^>]*disabled[^>]*aria-haspopup="dialog"/);
+  });
+
+  it.each(LANGUAGES)('names the cancel action when the ticket changed meanwhile, in %s', (language) => {
+    const failure = { actionKey: 'management.ticket.cancel.action', code: 'ticket_status_changed' };
+    const markup = render(
+      language,
+      createElement(StatusActions, {
+        ticketNumber: 12345,
+        status: 'closed',
+        pending: null,
+        technicianName: '',
+        onTechnicianNameChange: noop,
+        onChange: noop,
+        failure,
+      }),
+    );
+    expectNoMissingKeys(markup);
+    expect(markup).toContain(language === 'en' ? en.management.ticket.cancel.action : he.management.ticket.cancel.action);
+    expect(markup).toContain(language === 'en' ? en.errors.ticket_status_changed : he.errors.ticket_status_changed);
+  });
+
+  it.each(LANGUAGES)('shows the success notice and the Cancelled status text, in %s', (language) => {
+    const text = (language === 'en' ? en : he).management.ticket.cancel.success.replace('{{number}}', '12345');
+    const markup = render(
+      language,
+      createElement(StatusActions, {
+        ticketNumber: 12345,
+        status: 'cancelled',
+        pending: null,
+        technicianName: '',
+        onTechnicianNameChange: noop,
+        onChange: noop,
+        failure: null,
+        notice: text,
+        onCancelTicket: noop,
+      }),
+    );
+    expect(markup).toContain(text);
+    expect(markup).not.toContain('<button');
+    expect((language === 'en' ? en : he).status.cancelled).toBe(language === 'en' ? 'Cancelled' : 'בוטלה');
+  });
+});
+
+describe('CancelDialogView markup (R13.15, R23.12)', () => {
+  const base: CancelDialogViewProps = {
+    idPrefix: 'c',
+    ticketNumber: 12345,
+    reason: '',
+    failure: null,
+    pending: false,
+    onReason: noop,
+    onConfirm: noop,
+    onBack: noop,
+  };
+  const dialog = (language: 'he' | 'en', overrides: Partial<CancelDialogViewProps> = {}): string =>
+    render(language, createElement(CancelDialogView, { ...base, ...overrides }));
+
+  it.each(LANGUAGES)('is a labelled modal dialog with a required, limited reason field and two buttons, in %s', (language) => {
+    const markup = dialog(language);
+    const text = (language === 'en' ? en : he).management.ticket.cancel;
+    expectNoMissingKeys(markup);
+    expect(markup).toContain('role="dialog"');
+    expect(markup).toContain('aria-modal="true"');
+    expect(markup).toContain('aria-labelledby="c-title"');
+    expect(markup).toContain(`>${text.title}</h2>`);
+    expect(markup).toMatch(/<label[^>]*for="c-reason"/);
+    expect(markup).toContain(text.reasonLabel);
+    expect(markup).toMatch(/<textarea[^>]*maxLength="1000"/i);
+    expect(markup).toContain('aria-required="true"');
+    expect(markup).toContain('aria-invalid="false"');
+    expect(markup).toContain('aria-describedby="c-hint"');
+    expect(markup).toContain(text.confirm);
+    expect(markup).toContain(`>${text.back}</button>`);
+    expect(markup.match(/<button/g)).toHaveLength(2);
+    expect(markup).toContain('0 / 1000');
+    expect(markup).not.toContain('class="form__error"');
+  });
+
+  it('puts the ticket number in left-to-right isolates', () => {
+    expect(dialog('he')).toContain('\u206612345\u2069');
+  });
+
+  it('shows the typed reason and its length', () => {
+    const markup = dialog('en', { reason: 'Duplicate of 12340' });
+    expect(markup).toContain('>Duplicate of 12340</textarea>');
+    expect(markup).toContain('18 / 1000');
+  });
+
+  it.each(LANGUAGES)('ties the field error to the field and keeps the typed reason, in %s', (language) => {
+    const markup = dialog(language, { reason: '   ', failure: localFailure('invalid_history_text') });
+    const text = (language === 'en' ? en : he).management.ticket.cancel;
+    expect(markup).toContain('aria-invalid="true"');
+    expect(markup).toContain('aria-describedby="c-hint c-reason-error"');
+    expect(markup).toContain('id="c-reason-error"');
+    expect(markup).toContain(text.reasonError);
+    expect(markup).toContain('>   </textarea>');
+    expect(markup).not.toContain('role="alert"');
+  });
+
+  it.each(LANGUAGES)('shows a message above the field for a failure that is not the reason, in %s', (language) => {
+    const markup = dialog(language, {
+      reason: 'x',
+      failure: cancelFailureOf(new StaffApiError('insufficient_role')),
+    });
+    const catalogue = language === 'en' ? en : he;
+    expectNoMissingKeys(markup);
+    expect(markup).toContain('role="alert"');
+    expect(markup).toContain('id="c-alert"');
+    expect(markup).toContain(catalogue.management.ticket.cancel.failed);
+    expect(markup).toContain(catalogue.errors.insufficient_role);
+    expect(markup).not.toContain('id="c-reason-error"');
+  });
+
+  it.each(LANGUAGES)('disables the field and both buttons and shows the pending text while the request is pending, in %s', (language) => {
+    const markup = dialog(language, { reason: 'x', pending: true });
+    const text = (language === 'en' ? en : he).management.ticket.cancel;
+    expect(markup).toContain('aria-busy="true"');
+    expect(markup).toContain(text.pending);
+    expect(markup.match(/<button[^>]*disabled/g)).toHaveLength(2);
+    expect(markup).toMatch(/<textarea[^>]*disabled/);
+  });
+
+  it('shows the reason as text, never as markup', () => {
+    const markup = dialog('en', { reason: '<img src=x onerror=alert(1)>' });
+    expect(markup).not.toContain('<img');
+    expect(markup).toContain('&lt;img');
+  });
+
+  it('derives every id from the prefix', () => {
+    expect(cancelDialogIds('p')).toEqual({ title: 'p-title', reason: 'p-reason', hint: 'p-hint', error: 'p-reason-error', alert: 'p-alert' });
+  });
+});
+
+describe('cancel texts in both languages', () => {
+  it('has the same keys in en and he', () => {
+    expect(Object.keys(he.management.ticket.cancel).sort()).toEqual(Object.keys(en.management.ticket.cancel).sort());
+    expect(he.management.ticket.history.cancelledBy).toBeTruthy();
+    expect(he.portal.detail.cancellationReason).toBe('סיבת הביטול');
+    expect(en.portal.detail.cancellationReason).toBe('Cancellation reason');
   });
 });

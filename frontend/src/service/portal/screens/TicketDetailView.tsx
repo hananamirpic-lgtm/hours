@@ -12,6 +12,7 @@ import {
   URGENT_ICON,
   buildDetailRows,
   canCancel,
+  cancellationReasonOf,
   categoryName,
   fieldLabel,
   ltrIsolate,
@@ -20,6 +21,7 @@ import {
 } from './ticketDetailModel';
 
 const PHOTO_HEADING_ID = 'ticket-detail-photo-heading';
+const CANCELLATION_HEADING_ID = 'ticket-detail-cancellation-heading';
 
 function RowValueView({ value }: { value: RowValue }) {
   switch (value.kind) {
@@ -89,6 +91,7 @@ export function TicketDetailView({
   const { t } = usePortalTranslation();
   const translate = (key: string): string => t(key);
   const rows = buildDetailRows(ticket, language, labels, translate);
+  const cancellationReason = cancellationReasonOf(ticket);
 
   return (
     <section className="ticket-detail" lang={language} dir={directionOf(language)}>
@@ -130,6 +133,16 @@ export function TicketDetailView({
           </div>
         ))}
       </dl>
+
+      {cancellationReason !== null && (
+        // The reason staff gave (R13.12): user content, so text only. CSS keeps its line breaks, dir="auto" follows its script.
+        <section className="ticket-detail-cancellation" aria-labelledby={CANCELLATION_HEADING_ID}>
+          <h2 id={CANCELLATION_HEADING_ID}>{t('portal.detail.cancellationReason')}</h2>
+          <p className="ticket-detail-description" dir="auto">
+            {cancellationReason}
+          </p>
+        </section>
+      )}
 
       {photo.kind !== 'none' && (
         <section className="ticket-detail-photo-section" aria-labelledby={PHOTO_HEADING_ID}>

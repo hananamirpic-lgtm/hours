@@ -15,6 +15,8 @@ import {
   type FormLabels,
 } from '@/service/api/ticketDetail';
 import { FOCUSABLE_SELECTOR, nextFocusId } from '@/service/portal/focusTrap';
+import en from '@/i18n/locales/en/service.json';
+import he from '@/i18n/locales/he/service.json';
 import { createPortalI18n, type PortalLanguage } from '@/service/portal/portalI18n';
 import type { TicketStatus } from '@/service/types';
 import { CANCEL_DIALOG_IDS, CancelDialog } from './CancelDialog';
@@ -22,6 +24,7 @@ import { TicketDetailMessage, TicketDetailView, TicketNotFoundPanel } from './Ti
 import {
   buildDetailRows,
   canCancel,
+  cancellationReasonOf,
   cancelFailureOf,
   cancelFlowReducer,
   categoryName,
@@ -776,5 +779,74 @@ describe('locale keys', () => {
       const missing = keys.filter((key) => !instance.exists(key));
       expect(missing).toEqual([]);
     }
+  });
+});
+
+// --- the cancellation reason (task 30.24; R13.12) ---------------------------------------------------
+
+describe('cancellationReasonOf and parseTicketDetail (R13.12)', () => {
+  it('returns the reason for a cancelled ticket with text, as it is', () => {
+    expect(cancellationReasonOf({ status: 'cancelled', cancellation_reason: 'Line one\nLine two' })).toBe('Line one\nLine two');
+  });
+
+  it('returns null when there is nothing to show', () => {
+    expect(cancellationReasonOf({ status: 'cancelled', cancellation_reason: null })).toBeNull();
+    expect(cancellationReasonOf({ status: 'cancelled', cancellation_reason: '  \n ' })).toBeNull();
+    expect(cancellationReasonOf({ status: 'cancelled' })).toBeNull();
+  });
+
+  it.each(['received', 'in_progress', 'closed'] as const)('shows no reason for a %s ticket, even when the data holds one', (status) => {
+    expect(cancellationReasonOf({ status, cancellation_reason: 'Duplicate' })).toBeNull();
+  });
+
+  it('keeps a non-blank reason and turns a missing, blank or non-text one into null when parsing', () => {
+    expect(parseTicketDetail({ ...ticketOf({ status: 'cancelled' }), cancellation_reason: 'Duplicate' }).cancellation_reason).toBe('Duplicate');
+    expect(parseTicketDetail({ ...ticketOf({ status: 'cancelled' }), cancellation_reason: null }).cancellation_reason).toBeNull();
+    expect(parseTicketDetail(ticketOf({ status: 'cancelled' })).cancellation_reason).toBeNull();
+    expect(parseTicketDetail({ ...ticketOf(), cancellation_reason: '   ' }).cancellation_reason).toBeNull();
+    expect(parseTicketDetail({ ...ticketOf(), cancellation_reason: 5 }).cancellation_reason).toBeNull();
+  });
+});
+
+describe('TicketDetailView cancellation reason block (R13.12)', () => {
+  const cancelled = (reason: string | null | undefined): Partial<Parameters<typeof TicketDetailView>[0]> => ({
+    ticket: ticketOf({ status: 'cancelled', ...(reason === undefined ? {} : { cancellation_reason: reason }) }),
+  });
+
+  it.each(['en', 'he'] as const)('shows a labelled block with the reason as text in %s', (language) => {
+    const markup = viewOf(language, cancelled('Duplicate of 12340\nSee that one'));
+    const label = (language === 'en' ? en : he).portal.detail.cancellationReason;
+    expect(markup).toContain(`<h2 id="ticket-detail-cancellation-heading">${label}</h2>`);
+    expect(markup).toContain('aria-labelledby="ticket-detail-cancellation-heading"');
+    expect(markup).toMatch(/<p class="ticket-detail-description" dir="auto">Duplicate of 12340\nSee that one<\/p>/);
+    expect(markup).not.toMatch(/portal\.detail\./);
+  });
+
+  it('is in the same language as the screen: Hebrew label, right-to-left section', () => {
+    const markup = viewOf('he', cancelled('סיבה'));
+    expect(markup).toContain('סיבת הביטול');
+    expect(markup).toContain('dir="rtl"');
+  });
+
+  it('renders the reason as text, never as markup', () => {
+    const markup = viewOf('en', cancelled('<script>alert(1)</script><b>x</b>'));
+    expect(markup).not.toContain('<script>');
+    expect(markup).not.toContain('<b>x</b>');
+    expect(markup).toContain('&lt;script&gt;');
+  });
+
+  it.each([null, undefined, '', '   '])('shows nothing when the reason is %j', (reason) => {
+    for (const language of ['en', 'he'] as const) {
+      const markup = viewOf(language, cancelled(reason));
+      expect(markup).not.toContain('ticket-detail-cancellation');
+      expect(markup).not.toContain((language === 'en' ? en : he).portal.detail.cancellationReason);
+    }
+  });
+
+  it('shows nothing for a ticket that is not cancelled, and no cancel control for a cancelled one', () => {
+    const open = viewOf('en', { ticket: ticketOf({ status: 'received', cancellation_reason: 'Duplicate' }) });
+    expect(open).not.toContain('ticket-detail-cancellation');
+    const markup = viewOf('en', cancelled('Duplicate'));
+    expect(markup).not.toContain(en.portal.detail.cancelTicket);
   });
 });

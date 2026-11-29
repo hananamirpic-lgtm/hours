@@ -155,6 +155,7 @@
         "pending": "Cancelling…"
       },
       "cancelFailed": "Could not cancel the ticket.",
+      "cancellationReason": "Cancellation reason",
       "notFound": {
         "title": "Ticket not found",
         "body": "The ticket you asked for does not exist or does not belong to your account.",
@@ -338,10 +339,26 @@
         "edit": "Edit entry",
         "created": "Created {{when}}",
         "edited": "Edited {{when}}",
-        "by": "Technician: {{name}}"
+        "by": "Technician: {{name}}",
+        "cancelledBy": "Cancelled by {{name}}"
       },
       "partsReplaced": {
         "heading": "Parts replaced"
+      },
+      "cancel": {
+        "action": "Cancel ticket",
+        "open": "Cancel ticket…",
+        "title": "Cancel ticket",
+        "message": "Cancel ticket {{number}}? A cancelled ticket cannot be reopened. The resident sees the reason you enter.",
+        "reasonLabel": "Reason for the cancellation",
+        "reasonHint": "Up to {{max}} characters. The resident sees this text.",
+        "counter": "{{count}} / {{max}}",
+        "reasonError": "Enter the reason for the cancellation (up to 1000 characters).",
+        "confirm": "Cancel the ticket",
+        "back": "Back",
+        "pending": "Cancelling…",
+        "failed": "The ticket could not be cancelled.",
+        "success": "Ticket {{number}} was cancelled."
       },
       "resolve": {
         "title": "Mark the ticket as resolved",

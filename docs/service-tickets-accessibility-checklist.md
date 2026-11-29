@@ -87,6 +87,7 @@ Portal screens are under `/service`. Management screens are under `/tickets`.
 | M7 | Not authorized | any `/tickets/...` address | Sign in as a role outside the three staff roles, or open a Management address while signed in as a resident. |
 | M3r | Resolve form on the ticket detail | `/tickets/list/<number>` and `/tickets/list/<number>?resolve=1` | On an In progress ticket choose the Resolved action in the "Change status" section, or use "Resolve…" / "סימון כטופלה…" in the ticket list. |
 | M3p | Parts selection dialog (inside the Resolve form) | same | In the Resolve form tick "Part replaced" / "חלק הוחלף" and press "Choose parts…" / "בחירת חלקים…". |
+| M3c | Cancel dialog on the ticket detail (staff) | `/tickets/list/<number>` | On a Received or In progress ticket press "Cancel ticket…" / "ביטול קריאה…" in the "Change status" section. |
 | M5e | Reports filters and Export to Excel | `/tickets/reports` | "Reports"; the filters "Part replaced" and "Settlement" and the button "Export to Excel" / "ייצוא ל-Excel". |
 | M8 | Staff New ticket (customer picker) | `/tickets/list/new` | "New ticket" in the ticket list or on the dashboard. |
 | M9 | Settlements | `/tickets/settings/localities` | "System settings", "Settlements" / "ישובים". |
@@ -371,6 +372,7 @@ Common: A, B, C, D3, D6, D7, E, F, G, H, I.
 - [ ] **Without photo:** no empty image, no broken image icon, and no stray "image" announcement.
 - [ ] The status is text, and the urgent marker is text.
 - [ ] "Cancel ticket" / "ביטול הקריאה" appears only for a ticket that can still be cancelled. It does not appear for resolved or cancelled tickets.
+- [ ] **Cancellation reason block (R13.12).** Open a ticket that staff cancelled with a reason (see M3c). Below the fields there is a block with the heading "Cancellation reason" / "סיבת הביטול" (an `h2`), and the screen reader reads the heading and then the reason text in that order. The reason is plain text: line breaks are kept, a reason typed in Hebrew is read right to left inside the English screen and the other way round (`dir=auto`), and nothing the staff member typed is treated as markup. A ticket the resident cancelled, and every ticket that is not cancelled, shows **no** block and no empty heading.
 
 ### P6c. Cancel dialog (ticket detail)
 
@@ -468,6 +470,21 @@ Common: A, C, C5 (for M3p), D8, E, F, H, I. Requirements R29.4, R29.5, R23.12. R
 - [ ] A **technician** can open the dialog and choose parts (the list comes from the read-only active-parts list), and sees no "Add part" control anywhere.
 - [ ] Pressing Enter in the dialog does not submit the Resolve form behind it.
 - [ ] Targets (informative, G7) and 200 % text (F6): the dialog fits, the list scrolls inside it, and "Done" stays reachable.
+
+### M3c. Cancel dialog (ticket detail, staff)
+
+Common: A, C, C5, D8, E, F6, G, H, I. Requirements R13.11 to R13.15, R23.12. Run it as admin or operations_admin, and once as a technician: the technician sees the same button.
+
+- [ ] **Button.** In the "Change status" section a ticket that is Received or In progress shows "Cancel ticket…" / "ביטול קריאה…", read as a button that opens a dialog. A Resolved or Cancelled ticket shows no such button. The button is disabled while another status change is being sent.
+- [ ] **Open.** Activating it opens a dialog; the screen reader announces a dialog titled "Cancel ticket" / "ביטול קריאה" and **focus goes to the reason field**. Content behind the dialog cannot be reached (C5). The ticket number is read left to right inside the sentence.
+- [ ] **Reason field.** "Reason for the cancellation (required)" / "סיבת הביטול (חובה)" is a visible label read on focus, followed by the hint "Up to 1000 characters. The resident sees this text." and the counter. The field refuses typing beyond 1000 characters. The required marking is text (I3).
+- [ ] **Required reason.** Activate "Cancel the ticket" / "ביטול הקריאה" with the field empty or with only spaces. Nothing is sent and the ticket stays as it was. The field error "Enter the reason for the cancellation (up to 1000 characters)." / "הזינו את סיבת הביטול (עד 1000 תווים)." shows next to the field, is read when the field has focus, and **focus moves to the field**. The typed text is still there.
+- [ ] **Back and Escape.** "Back" / "חזרה" and Escape close the dialog, send nothing and change nothing. Focus returns to the "Cancel ticket…" button.
+- [ ] **One request.** Double activation of the confirm button (also Enter in the button) sends **one** request. While it is pending the button reads "Cancelling…" / "מבטל…", the field and both buttons are disabled, Escape does nothing, and focus sits on the dialog and is not lost to the page behind.
+- [ ] **Success.** The dialog closes, the status shows as "Cancelled" / "בוטלה" as text, **focus moves to the "Change status" heading** (the button that opened the dialog is gone), and "Ticket <n> was cancelled." / "קריאה <n> בוטלה." is read (live region). The treatment history ends with an entry that shows the reason and the label "Cancelled by <username>" / "בוטלה על ידי <username>".
+- [ ] **Ticket changed meanwhile.** With the same ticket open in a second window, resolve or cancel it there, then confirm the cancel in the first window. The dialog closes, the message "The action "Cancel ticket" on ticket <n> failed." and "The ticket status changed in the meantime. The current status is shown." is read at once (alert), and the page shows the current status.
+- [ ] **Other failures** (sign in again in another tab so the token is refused, or go offline). The dialog stays open with the typed reason, "The ticket could not be cancelled." is read at once (alert) and focus moves to that message.
+- [ ] Target size (G), contrast of the danger button and the error text (H), and 200 % text (F6): the dialog scrolls inside itself and both buttons stay reachable.
 
 ### M4. Customers (`/tickets/customers`)
 
@@ -607,6 +624,7 @@ For quick reference, the matrix below shows which common procedures apply to whi
 | R28.3, R28.4, R28.7 branding header: logo alt text equals the company name, nothing rendered when unset, name as plain text | P4b, M11 |
 | R28.1, R28.2 Branding screen and logo upload | M11 |
 | R29.4, R29.5 Resolve form, parts selection dialog, `?resolve=1` from the list | M3r, M3p, M2 |
+| R13.12 to R13.15 staff cancel with a reason, and the resident sees the reason | M3c, P6 |
 | R29.6, R30.1 Replaceable parts and Settlements screens | M9, M10 |
 | R30.8 settlement dialog: focus trap, Escape, focus return, labelled search, match count | P4s, M8 |
 | R31.6 Export to Excel: busy state, status and error messages, file opens in Excel, Hebrew right to left | M5e |
@@ -712,6 +730,8 @@ Write **P** (pass), **F** (fail) or **N/A** with a reason in the notes column. P
 | M3r Resolve form | en | | n/a | | | | | n/a | | | | |
 | M3p Parts dialog | he | | n/a | | | | | n/a | | | | |
 | M3p Parts dialog | en | | n/a | | | | | n/a | | | | |
+| M3c Cancel dialog (staff) | he | | n/a | | | | | n/a | | | | |
+| M3c Cancel dialog (staff) | en | | n/a | | | | | n/a | | | | |
 | M5e Reports filters and export | he | | n/a | | | | | n/a | | | | |
 | M5e Reports filters and export | en | | n/a | | | | | n/a | | | | |
 | M8 Staff new ticket | he | | n/a | | | | | n/a | | | | |

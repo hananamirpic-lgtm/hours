@@ -56,6 +56,11 @@ export interface CustomerTicketDetail {
   readonly has_photo: boolean;
   /** The ticket's settlement with its current names; null or absent for a ticket with a text city (R30.5). */
   readonly locality?: CategoryRef | null;
+  /**
+   * Why staff cancelled the ticket (R13.12): set only for a ticket cancelled by staff with a reason. Null for
+   * every other ticket, including one the resident cancelled. Absent in older answers and fixtures.
+   */
+  readonly cancellation_reason?: string | null;
 }
 
 /** Query keys. They start with the portal root, so sign-out drops them with every other portal query. */
@@ -106,7 +111,10 @@ export function parseTicketDetail(raw: unknown): CustomerTicketDetail {
     typeof rawLocality.name_en === 'string'
       ? { id: rawLocality.id, name_he: rawLocality.name_he, name_en: rawLocality.name_en }
       : null;
-  return { ...(raw as unknown as CustomerTicketDetail), locality };
+  // The cancellation reason is optional (R13.12): only non-blank text counts, anything else is no reason.
+  const cancellationReason =
+    typeof raw.cancellation_reason === 'string' && raw.cancellation_reason.trim() !== '' ? raw.cancellation_reason : null;
+  return { ...(raw as unknown as CustomerTicketDetail), locality, cancellation_reason: cancellationReason };
 }
 
 /** The label texts of a form-config answer; entries that are not `{he, en}` strings are left out. */

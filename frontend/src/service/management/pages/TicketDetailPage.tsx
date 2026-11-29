@@ -17,6 +17,10 @@
  *    sends nothing. The form sends the status change with its resolution; a failure keeps the form and its values
  *    (the form component holds them) and, when the status change itself failed, reloads the ticket. `?resolve=1`
  *    opens the form on load for a ticket in progress and is then removed from the address.
+ *  - Cancelling (R13.15): "Cancel ticket…" opens a dialog with a required reason and sends nothing. Confirm sends the
+ *    status change with the reason. A failure that names the reason stays in the dialog; a ticket that changed meanwhile
+ *    closes it, shows the message beside the status and reloads the ticket. On success the dialog closes and focus goes
+ *    to the status heading, because the button that opened it is gone.
  */
 import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
@@ -47,6 +51,8 @@ import {
   type ResolveValues,
 } from '../resolveModel';
 import { ResolvePanel } from '../resolveSections';
+import { CANCEL_ACTION_KEY, cancelFailureOf, cancelStatusBody, type CancelFailure } from '../cancelModel';
+import { CancelTicketDialog } from '../cancelSections';
 import {
   categoryName,
   codeOf,
@@ -165,7 +171,7 @@ function TicketDetail({ rawNumber }: { rawNumber: string | undefined }) {
     statusBusy.current = true;
     setStatusPending(target);
     setStatusFailure(null);
-    setResolvedNotice(false);
+    setNotice(null);
     try {
       const updated = await changeTicketStatus(number, statusChangeBody(from, target, approvalName));
       remember(() => updated);
@@ -185,7 +191,8 @@ function TicketDetail({ rawNumber }: { rawNumber: string | undefined }) {
   const location = useLocation();
   const navigate = useNavigate();
   const [resolveOpen, setResolveOpen] = useState(false);
-  const [resolvedNotice, setResolvedNotice] = useState(false);
+  /** The success message of the status section: a ticket was resolved or cancelled. */
+  const [notice, setNotice] = useState<'resolved' | 'cancelled' | null>(null);
   /** Counts the requests to put focus on the status heading (after a success or a cancel). */
   const [statusFocus, setStatusFocus] = useState(0);
   const statusHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -214,13 +221,53 @@ function TicketDetail({ rawNumber }: { rawNumber: string | undefined }) {
     navigate({ pathname: location.pathname, search: decision.nextSearch }, { replace: true });
   }, [ticket, detail.isFetching, location.pathname, location.search, navigate]);
 
+  // Cancel (R13.11, R13.15). The dialog holds the reason; this sends the change and puts the answer into the cache.
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  /** True when focus goes back to the Cancel button after the dialog closes: Back or Escape, the ticket unchanged. */
+  const cancelFocusBack = useRef(false);
+
+  function closeCancel(returnToButton: boolean): void {
+    cancelFocusBack.current = returnToButton;
+    setCancelOpen(false);
+  }
+
+  useEffect(() => {
+    if (cancelOpen || !cancelFocusBack.current) return;
+    cancelFocusBack.current = false;
+    (cancelRef.current ?? statusHeadingRef.current)?.focus();
+  }, [cancelOpen]);
+
+  async function submitCancel(reason: string): Promise<CancelFailure | null> {
+    if (number === null || ticket === undefined) return null;
+    const from = ticket.status;
+    try {
+      const updated = await changeTicketStatus(number, cancelStatusBody(from, reason));
+      remember(() => updated);
+      setNotice('cancelled');
+      setStatusFailure(null);
+      setCancelOpen(false);
+      setStatusFocus((count) => count + 1);
+      return null;
+    } catch (error) {
+      const failure = cancelFailureOf(error);
+      if (!failure.stale) return failure;
+      // The ticket changed meanwhile, or is gone: show the current status next to the message (R15.10).
+      setStatusFailure({ actionKey: CANCEL_ACTION_KEY, code: failure.code ?? 'generic' });
+      void detail.refetch();
+      setCancelOpen(false);
+      setStatusFocus((count) => count + 1);
+      return null;
+    }
+  }
+
   async function submitResolve(values: ResolveValues): Promise<ResolveFailure | null> {
     if (number === null || ticket === undefined) return null;
     try {
       const updated = await changeTicketStatus(number, resolveStatusBody(ticket.status, values));
       remember(() => updated);
       setResolveOpen(false);
-      setResolvedNotice(true);
+      setNotice('resolved');
       setStatusFocus((count) => count + 1);
       return null;
     } catch (error) {
@@ -311,6 +358,9 @@ function TicketDetail({ rawNumber }: { rawNumber: string | undefined }) {
     );
   }
 
+  const noticeKey = notice === 'resolved' ? 'management.ticket.resolve.success' : notice === 'cancelled' ? 'management.ticket.cancel.success' : null;
+  const noticeText = noticeKey === null ? null : t(noticeKey, { number: ltrIsolate(String(ticket.ticket_number)) });
+
   return (
     <section className="page-body ticket-detail">
       <PageHeading ticketNumber={ticket.ticket_number} />
@@ -357,8 +407,21 @@ function TicketDetail({ rawNumber }: { rawNumber: string | undefined }) {
         }}
         failure={statusFailure}
         headingRef={statusHeadingRef}
-        notice={resolvedNotice ? t('management.ticket.resolve.success', { number: ltrIsolate(String(ticket.ticket_number)) }) : null}
+        onCancelTicket={() => {
+          setStatusFailure(null);
+          setCancelOpen(true);
+        }}
+        cancelRef={cancelRef}
+        notice={noticeText}
       />
+
+      {cancelOpen && (
+        <CancelTicketDialog
+          ticketNumber={ticket.ticket_number}
+          onSubmit={submitCancel}
+          onBack={() => closeCancel(true)}
+        />
+      )}
 
       {resolveOpen && (
         <ResolvePanel

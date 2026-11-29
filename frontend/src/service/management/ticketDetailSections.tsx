@@ -10,6 +10,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type Ref } from 're
 import { useTranslation } from 'react-i18next';
 import type { StaffHistoryEntry, StaffReplacedPart, StaffTicketDetail, TicketStatus } from '../api/staffTypes';
 import { SERVICE_NAMESPACE } from './namespace';
+import { canStaffCancel, entryAuthorKey } from './cancelModel';
 import { replacedPartNames } from './resolveModel';
 import {
   ENTRY_FIELDS,
@@ -160,6 +161,10 @@ export interface StatusActionsProps {
    * given (also while empty), so a screen reader announces the text when it appears.
    */
   notice?: string | null;
+  /** Opens the cancel dialog (R13.15). The "Cancel ticket…" button is shown only when this is given and the status allows it. */
+  onCancelTicket?: () => void;
+  /** Receives the "Cancel ticket…" button, so the page can return focus to it when the dialog closes. */
+  cancelRef?: Ref<HTMLButtonElement>;
 }
 
 export function StatusActions({
@@ -172,6 +177,8 @@ export function StatusActions({
   failure,
   headingRef,
   notice,
+  onCancelTicket,
+  cancelRef,
 }: StatusActionsProps) {
   const { t } = useTranslation(SERVICE_NAMESPACE);
   const id = useId();
@@ -227,6 +234,18 @@ export function StatusActions({
                 </button>
               );
             })}
+            {onCancelTicket !== undefined && canStaffCancel(status) && (
+              <button
+                ref={cancelRef}
+                type="button"
+                className="button button--danger"
+                aria-haspopup="dialog"
+                disabled={pending !== null}
+                onClick={onCancelTicket}
+              >
+                {t('management.ticket.cancel.open')}
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -516,7 +535,7 @@ export function HistoryEntryItem({ entry, onEdit }: HistoryEntryItemProps) {
         {entry.entry_text}
       </p>
       <p className="subtitle">
-        <bdi>{t('management.ticket.history.by', { name: entry.technician_name })}</bdi>
+        <bdi>{t(entryAuthorKey(entry), { name: entry.technician_name })}</bdi>
       </p>
       <p className="subtitle">
         <bdi>{t('management.ticket.history.created', { when: times.created })}</bdi>
