@@ -222,11 +222,40 @@ Two settings must use the CloudFront URL, or QR codes and CORS will break:
 SES is available in `il-central-1`. New accounts start in the **sandbox** (can only send to
 verified addresses), which is fine for a known 10-user POC.
 
-1. Console -> **SES** (region il-central-1) -> verify your sender address/domain.
-2. Verify each of the 10 users' email addresses (sandbox), OR request production access.
-3. SES -> **SMTP settings** -> **Create SMTP credentials**. Put them where the app's mail
-   client expects them and set `SMTP_HOST=email-smtp.il-central-1.amazonaws.com`,
-   `SMTP_PORT=587` in `.env.prod`.
+Il-central-1 is an opt-in Region. Here the only way to get SMTP credentials is **SES Mail Manager**. The
+older `email-smtp.il-central-1.amazonaws.com` endpoint with IAM SMTP credentials is not available in this Region.
+See [SMTP credentials for Mail Manager](https://docs.aws.amazon.com/ses/latest/dg/smtp-credentials-mail-manager.html).
+
+1. **Sender.** Sign in to the AWS console, set the Region (top right) to **Israel (Tel Aviv) il-central-1**, open
+   **Amazon SES** and verify the address or domain you will send from (**Identities** -> **Create identity**).
+   SES refuses mail from an unverified sender.
+2. **Recipients (sandbox).** While the account is in the SES sandbox, every recipient address must be verified too
+   (create an identity for each address, the owner clicks the link in the AWS e-mail). Or request production access
+   to send to any address.
+3. **Choose a password.** 8 to 64 characters with at least one uppercase letter, one lowercase letter, one digit and
+   one special character. Because `.env.prod` is read by a shell (`. infra/poc/.env.prod`) and by docker compose, use
+   only letters, digits and `-` or `_` (the `-` or `_` is your special character). Do not use `$ # " ' \ & ; | ( ) < >
+   ! %` or spaces.
+4. **Create the credentials.** In SES open **SMTP settings** -> **Create SMTP credentials** -> choose **Mail Manager**.
+   - **Ingress endpoint name**: the default is fine.
+   - **Authentication type**: **Password**, and enter the password from step 3. (The other choice, **Secret**, keeps
+     the password in Secrets Manager; this POC does not use it.)
+   - Confirm. The console creates a traffic policy, a rule set, an IAM role and an authenticated ingress endpoint.
+5. **Wait** until the endpoint status is **Active** (refresh the page).
+6. **Download the .csv** on that page before you leave it. The password cannot be shown again later. The file has the
+   SMTP endpoint, the port, the user name (raw and base64-encoded) and the password (raw and base64-encoded). The user
+   name is the ingress endpoint ID.
+7. **Fill in `infra/poc/.env.prod`:**
+   - `SMTP_HOST` = the SMTP endpoint from the CSV.
+   - `SMTP_PORT=587` (STARTTLS; port 25 is throttled on EC2).
+   - `SMTP_FROM_ADDRESS` = the verified sender from step 1.
+   - `SERVICE_SMTP_USERNAME` = the **raw** user name and `SERVICE_SMTP_PASSWORD` = the **raw** password. Do not use the
+     base64 columns: the app logs in with Python's `smtplib`, which base64-encodes them itself. Only a different mail
+     client that does not encode needs the base64 values.
+8. Recreate the api so it reads the new values:
+   `docker compose ... --env-file infra/poc/.env.prod up -d --force-recreate api`.
+
+Cost: the authenticated ingress endpoint has no separate fee; the normal per-e-mail SES charges apply.
 
 ---
 
@@ -345,7 +374,7 @@ the dev equivalents are in `docker-compose.yml` and `.env.example`).
 | `SERVICE_SIGNIN_LOCK_ATTEMPTS` / `_LOCK_SECONDS` | `5` / `900` | Per-phone sign-in lock. |
 | `SERVICE_CLIENT_IP_HEADER` | `CloudFront-Viewer-Address` | Trusted only from a peer inside the CIDR list below. |
 | `SERVICE_TRUSTED_PROXY_CIDRS` | private ranges (see the file) | Caddy on the Docker network. |
-| `SERVICE_SMTP_USERNAME` / `SERVICE_SMTP_PASSWORD` | empty / empty | SES SMTP credentials for the new-ticket e-mail to staff (12.13). Empty username: plain SMTP, as to MailHog. **Secrets**: the password is never logged and never in a response. |
+| `SERVICE_SMTP_USERNAME` / `SERVICE_SMTP_PASSWORD` | empty / empty | SES Mail Manager SMTP credentials (raw user name and password from the CSV, section 8) for the new-ticket e-mail to staff (12.13). Empty username: plain SMTP, as to MailHog. **Secrets**: the password is never logged and never in a response. |
 
 A rate or lifetime value that is not a positive integer falls back to its default. The customer-token key
 is derived from `JWT_SECRET_KEY`; the only secret of the ticket system is the SMTP password of 12.13.
@@ -824,10 +853,13 @@ Set up once:
    mail from an unverified sender.
 2. **Sandbox**: while the account is in the SES sandbox, every recipient address must be verified too, or the send is
    refused. Ask for production access to send to any address.
-3. **Credentials**: SES -> SMTP settings -> Create SMTP credentials. Put the user name and password in `infra/poc/.env.prod` as
-   `SERVICE_SMTP_USERNAME` and `SERVICE_SMTP_PASSWORD` (with `SMTP_HOST=email-smtp.il-central-1.amazonaws.com` and
-   `SMTP_PORT=587`). With a user name set, the API upgrades the connection with STARTTLS and logs in. Do not use a
-   password with a dollar sign unless you write it as two. Then recreate the api: `docker compose ... --env-file
+3. **Credentials**: in il-central-1 the SMTP credentials come from SES Mail Manager; follow section 8 steps 3 to 8. In
+   short: SES -> SMTP settings -> Create SMTP credentials -> Mail Manager, authentication type Password (8-64
+   characters, only letters, digits and `-` or `_`, with at least one of each case, a digit and a `-` or `_`), wait for
+   **Active**, download the .csv (the password cannot be retrieved later). In `infra/poc/.env.prod` set `SMTP_HOST` to
+   the SMTP endpoint from the CSV, `SMTP_PORT=587`, `SERVICE_SMTP_USERNAME` to the raw user name (the ingress endpoint
+   ID) and `SERVICE_SMTP_PASSWORD` to the raw password, not the base64 columns. With a user name set, the API upgrades
+   the connection with STARTTLS and logs in. Then recreate the api: `docker compose ... --env-file
    infra/poc/.env.prod up -d --force-recreate api`.
 4. **Recipients**: an admin or operations admin sets the addresses and the mode (every new ticket, or urgent tickets only)
    with `PUT /api/service/staff/notification-settings`, or on the Notifications screen once it exists.
