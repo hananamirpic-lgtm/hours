@@ -1,4 +1,5 @@
-// The customer's ticket list (task 23.2; R12.1, R12.5-R12.10, R23.5, R23.14, R23.15).
+// The customer's ticket list (task 23.2; R12.1, R12.5-R12.10, R23.5, R23.14, R23.15) with the search and
+// status filters of task 30.23 (R12.12): the filters live in the URL search params next to `page`.
 //
 //   TicketListScreen  container: page from the URL, the query, polling, announcements, redirects.
 //   TicketListView    presentational: props in, markup out. No query, no router state, no timers.
@@ -7,20 +8,31 @@
 // between loads, the loading text shows only while nothing has been loaded, and nothing here calls
 // `focus()` or `scrollTo()` after a reload, so keyboard focus, scroll and typed values stay put (R23.15).
 // Focus moves only when the customer changes page: to the heading, so a screen reader starts at the top.
+// A search or Clear goes back to page 1 and does not move focus; the result count is announced politely.
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useRef, useState, type Ref } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState, type Ref } from 'react';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { listTickets, ticketKeys } from '../../api/tickets';
 import { useAnnouncer } from '../Announcer';
+import { errorTextKey } from '../formErrors';
 import { PageHeading } from '../PageHeading';
+import { useFormConfig } from '../PortalBranding';
 import { directionOf, getLanguage, usePortalTranslation } from '../portalI18n';
+import { TicketFilterForm } from './TicketFilterForm';
 import {
   APARTMENT_LABEL_KEY,
+  EMPTY_FILTERS,
   TICKET_LIST_QUERY_OPTIONS,
   announcementTexts,
   apartmentText,
   categoryName,
+  categoryOptions,
+  filterErrorCode,
+  filterQuery,
+  filtersFromParams,
   formatCreatedDate,
+  hasActiveFilters,
+  listQuery,
   listViewState,
   pageSearch,
   pastTheEndPage,
@@ -28,14 +40,20 @@ import {
   parsePageParam,
   pollAnnouncements,
   pollInterval,
+  resultAnnouncement,
+  sameFilters,
   scheduleAnnouncements,
   shouldFallBackToFirstPage,
   statusTextKey,
   ticketPath,
+  trimFilters,
   urgentMarkerKey,
+  type CategoryOption,
+  type FilterErrorCode,
   type ListViewState,
   type PaginationState,
   type StatusSnapshot,
+  type TicketFilters,
 } from './ticketListModel';
 import './ticketList.css';
 
@@ -46,6 +64,17 @@ export interface TicketListViewProps {
   readonly pagination: PaginationState;
   /** The page now shown after the address named a page that is not available; null when there was no fallback. */
   readonly fallbackPage: number | null;
+  /** The filters the list is showing (from the address). Page links keep them. */
+  readonly filters: TicketFilters;
+  /** The values in the filter controls, not applied until Search. */
+  readonly draft: TicketFilters;
+  readonly onDraftChange: (next: TicketFilters) => void;
+  readonly onSearch: () => void;
+  readonly onClear: () => void;
+  /** The categories of the form configuration, named in the current language; empty until loaded. */
+  readonly categories: readonly CategoryOption[];
+  /** The code of the filter the server rejected (422), or null. */
+  readonly filterError: FilterErrorCode | null;
   readonly onRetry: () => void;
   readonly onRefresh: () => void;
   /** Receives the `<h1>`, which takes focus when the customer changes page. */
@@ -64,9 +93,24 @@ function UrgentMarker({ text }: { text: string }) {
   );
 }
 
-export function TicketListView({ state, pagination, fallbackPage, onRetry, onRefresh, headingRef }: TicketListViewProps) {
+export function TicketListView({
+  state,
+  pagination,
+  fallbackPage,
+  filters,
+  draft,
+  onDraftChange,
+  onSearch,
+  onClear,
+  categories,
+  filterError,
+  onRetry,
+  onRefresh,
+  headingRef,
+}: TicketListViewProps) {
   const { t, i18n } = usePortalTranslation();
   const language = getLanguage(i18n);
+  const filtered = hasActiveFilters(filters);
 
   return (
     <section className="portal-ticket-list" dir={directionOf(language)} lang={language}>
@@ -82,6 +126,15 @@ export function TicketListView({ state, pagination, fallbackPage, onRetry, onRef
           {t('portal.list.refresh')}
         </button>
       </div>
+
+      <TicketFilterForm
+        draft={draft}
+        onDraftChange={onDraftChange}
+        onSubmit={onSearch}
+        onClear={onClear}
+        categories={categories}
+        errorCode={filterError}
+      />
 
       {fallbackPage !== null && (
         <p className="portal-notice" role="status">
@@ -100,7 +153,13 @@ export function TicketListView({ state, pagination, fallbackPage, onRetry, onRef
 
       {state.content === 'loading' && <p>{t('portal.loading')}</p>}
 
-      {state.content === 'empty' && (
+      {state.content === 'empty' && filtered && (
+        <div className="portal-list-empty">
+          <p>{t('portal.list.filters.noMatches')}</p>
+        </div>
+      )}
+
+      {state.content === 'empty' && !filtered && (
         <div className="portal-list-empty">
           <p>{t('portal.list.empty')}</p>
           <Link to="/new" className="portal-button">
@@ -169,7 +228,7 @@ export function TicketListView({ state, pagination, fallbackPage, onRetry, onRef
         <nav className="portal-pagination" aria-label={t('portal.list.pagination.label')}>
           {pagination.previousPage !== null && (
             <Link
-              to={{ search: pageSearch(pagination.previousPage) }}
+              to={{ search: pageSearch(pagination.previousPage, filters) }}
               className="portal-button portal-button--quiet"
               rel="prev"
             >
@@ -181,7 +240,7 @@ export function TicketListView({ state, pagination, fallbackPage, onRetry, onRef
           </p>
           {pagination.nextPage !== null && (
             <Link
-              to={{ search: pageSearch(pagination.nextPage) }}
+              to={{ search: pageSearch(pagination.nextPage, filters) }}
               className="portal-button portal-button--quiet"
               rel="next"
             >
@@ -197,24 +256,52 @@ export function TicketListView({ state, pagination, fallbackPage, onRetry, onRef
 // --- container -------------------------------------------------------------------------------------
 
 export function TicketListScreen() {
-  const { t } = usePortalTranslation();
+  const { t, i18n } = usePortalTranslation();
+  const language = getLanguage(i18n);
   const { announce, alert } = useAnnouncer();
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams] = useSearchParams();
   const parsed = parsePageParam(searchParams.get('page'));
   const page = parsed.page;
+
+  // The filters live in the address, so back, forward and a reload keep them (R12.12).
+  const filters = useMemo(() => filtersFromParams(searchParams), [searchParams]);
+  const requestFilters = filterQuery(filters);
+  const filtersKey = JSON.stringify(requestFilters);
+
+  // The controls hold what the customer typed; the address changes only on Search and Clear. When the
+  // address changes its filters (back, forward, Clear), the controls show them again.
+  const [draft, setDraft] = useState<TicketFilters>(filters);
+  const shownFilters = useRef(filtersKey);
+  useEffect(() => {
+    if (shownFilters.current !== filtersKey) {
+      shownFilters.current = filtersKey;
+      setDraft(filters);
+    }
+  }, [filtersKey, filters]);
+
+  const formConfig = useFormConfig();
+  const configCategories = formConfig.data?.categories;
+  const categories = useMemo(
+    () => categoryOptions(configCategories ?? [], language),
+    [configCategories, language],
+  );
 
   // A completed load (success or failure) restarts the 30-second timer, so the next reload comes 30
   // seconds after the previous load ended, also after a manual refresh (R12.5, R12.10).
   const [completedLoads, setCompletedLoads] = useState(0);
 
   const query = useQuery({
-    queryKey: ticketKeys.list(page),
-    queryFn: ({ signal }) => listTickets(page, signal),
+    queryKey: ticketKeys.list(page, requestFilters),
+    queryFn: ({ signal }) => listTickets(listQuery(page, filters), signal),
     ...TICKET_LIST_QUERY_OPTIONS,
-    refetchInterval: pollInterval(completedLoads),
+    // A rejected filter would be rejected again: no reload until the filters change.
+    refetchInterval: (current) =>
+      filterErrorCode(current.state.error) === null ? pollInterval(completedLoads) : false,
   });
-  const { data, isError, isPlaceholderData, error, dataUpdatedAt, errorUpdatedAt } = query;
+  const { data, isError, isFetching, isPlaceholderData, error, dataUpdatedAt, errorUpdatedAt } = query;
+  const filterError = isError ? filterErrorCode(error) : null;
 
   useEffect(() => {
     if (dataUpdatedAt > 0 || errorUpdatedAt > 0) setCompletedLoads((count) => count + 1);
@@ -226,25 +313,25 @@ export function TicketListScreen() {
   useEffect(() => {
     if (!parsed.valid) {
       setFallback({ shownOn: 1 });
-      navigate({ search: pageSearch(1) }, { replace: true });
+      navigate({ search: pageSearch(1, filters) }, { replace: true });
     }
-  }, [parsed.valid, navigate]);
+  }, [parsed.valid, filters, navigate]);
 
   useEffect(() => {
     if (shouldFallBackToFirstPage(error, page)) {
       setFallback({ shownOn: 1 });
-      navigate({ search: pageSearch(1) }, { replace: true });
+      navigate({ search: pageSearch(1, filters) }, { replace: true });
     }
-  }, [error, page, navigate]);
+  }, [error, page, filters, navigate]);
 
   const loadedTotal = !isPlaceholderData && data !== undefined ? data.total : null;
   const lastPage = loadedTotal === null ? null : pastTheEndPage(page, loadedTotal);
   useEffect(() => {
     if (lastPage !== null) {
       setFallback({ shownOn: lastPage });
-      navigate({ search: pageSearch(lastPage) }, { replace: true });
+      navigate({ search: pageSearch(lastPage, filters) }, { replace: true });
     }
-  }, [lastPage, navigate]);
+  }, [lastPage, filters, navigate]);
 
   // The notice stays while the page it explains is shown and goes when the customer moves on.
   useEffect(() => {
@@ -252,25 +339,74 @@ export function TicketListScreen() {
   }, [page]);
 
   // --- focus moves only when the customer changes page ------------------------------------------------
+  // A search or Clear also lands on page 1, but the customer asked for it with a control that keeps focus.
   const headingRef = useRef<HTMLHeadingElement>(null);
-  const previousPage = useRef(page);
+  const previousView = useRef({ page, filtersKey });
   useEffect(() => {
-    if (previousPage.current !== page) {
-      previousPage.current = page;
-      headingRef.current?.focus();
-    }
-  }, [page]);
+    const before = previousView.current;
+    previousView.current = { page, filtersKey };
+    if (before.page !== page && before.filtersKey === filtersKey) headingRef.current?.focus();
+  }, [page, filtersKey]);
 
-  // --- announcements of changed statuses (R23.15) -----------------------------------------------------
+  // --- search and Clear (R12.12) ----------------------------------------------------------------------
+  // Both go to page 1 with the new filters. When the address would not change, the list is loaded again,
+  // so the customer still gets the result and the count.
+  const pendingCount = useRef(false);
+  const apply = (next: TicketFilters): void => {
+    const target = pageSearch(1, next);
+    pendingCount.current = true;
+    if (page === 1 && sameFilters(next, filters)) {
+      if (location.search !== target) navigate({ search: target }, { replace: true });
+      void query.refetch({ cancelRefetch: false });
+    } else {
+      navigate({ search: target });
+    }
+  };
+
+  const onSearch = (): void => {
+    const next = trimFilters(draft);
+    setDraft(next);
+    apply(next);
+  };
+
+  const onClear = (): void => {
+    setDraft(EMPTY_FILTERS);
+    apply(EMPTY_FILTERS);
+  };
+
+  // --- announcements ---------------------------------------------------------------------------------
   const snapshot = useRef<StatusSnapshot | null>(null);
+  const snapshotFilters = useRef(filtersKey);
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
   const latest = useRef({ t, announce, alert });
   useEffect(() => {
     latest.current = { t, announce, alert };
   });
 
+  // The result count of a search, said once when its answer is in (not for the 30-second reloads).
+  useEffect(() => {
+    if (!pendingCount.current) return;
+    if (isError) {
+      pendingCount.current = false;
+      return;
+    }
+    if (data === undefined || isPlaceholderData || isFetching) return;
+    pendingCount.current = false;
+    const result = resultAnnouncement(data.total);
+    latest.current.announce(
+      result.key === 'portal.list.filters.found'
+        ? latest.current.t(result.key, { count: result.count })
+        : latest.current.t(result.key),
+    );
+  }, [data, dataUpdatedAt, isError, isFetching, isPlaceholderData]);
+
+  // Statuses changed by staff (R23.15). A list under other filters starts a new snapshot.
   useEffect(() => {
     if (data === undefined || isPlaceholderData) return;
+    if (snapshotFilters.current !== filtersKey) {
+      snapshotFilters.current = filtersKey;
+      snapshot.current = null;
+    }
     const result = pollAnnouncements(snapshot.current, page, data.items);
     snapshot.current = result.snapshot;
     const texts = announcementTexts(result.announcements, (key, values) =>
@@ -283,7 +419,7 @@ export function TicketListScreen() {
         timers.current.push(setTimeout(() => latest.current.announce(item.text), item.delayMs));
       }
     }
-  }, [data, isPlaceholderData, page]);
+  }, [data, isPlaceholderData, page, filtersKey]);
 
   useEffect(
     () => () => {
@@ -292,12 +428,19 @@ export function TicketListScreen() {
     [],
   );
 
-  // A failed load is announced once when it appears, without moving focus (R23.14).
+  // A failed load is announced once when it appears, without moving focus (R23.14). A rejected filter says
+  // which filter instead, next to the field and in the live region.
   useEffect(() => {
-    if (isError) latest.current.alert(latest.current.t('portal.list.loadError'));
-  }, [isError]);
+    if (isError && filterError === null) latest.current.alert(latest.current.t('portal.list.loadError'));
+  }, [isError, filterError]);
 
-  const state = listViewState({ data, isError });
+  useEffect(() => {
+    if (filterError !== null) {
+      latest.current.alert(`${latest.current.t('a11y.errorPrefix')} ${latest.current.t(errorTextKey(filterError))}`);
+    }
+  }, [filterError]);
+
+  const state = listViewState({ data, isError, filterError: filterError !== null });
   const pagination = paginationState(page, data?.total ?? 0);
 
   return (
@@ -305,6 +448,13 @@ export function TicketListScreen() {
       state={state}
       pagination={pagination}
       fallbackPage={fallback !== null && fallback.shownOn === page ? page : null}
+      filters={filters}
+      draft={draft}
+      onDraftChange={setDraft}
+      onSearch={onSearch}
+      onClear={onClear}
+      categories={categories}
+      filterError={filterError}
       onRetry={() => {
         void query.refetch({ cancelRefetch: false });
       }}

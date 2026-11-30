@@ -206,16 +206,25 @@ def _staff_detail_values() -> dict[str, Any]:
 # --- the two customer serializers
 
 ROW_FIELDS = {"ticket_number", "category", "created_date", "apartment", "status", "urgent"}
-DETAIL_FIELDS = ROW_FIELDS | {"city", "apartment", "phone", "description", "has_photo", "locality"}
+DETAIL_FIELDS = ROW_FIELDS | {
+    "city",
+    "apartment",
+    "phone",
+    "description",
+    "has_photo",
+    "locality",
+    "cancellation_reason",
+}
 
 
 def test_customer_ticket_row_has_exactly_the_listed_fields() -> None:
     assert _fields(schemas.CustomerTicketRow) == ROW_FIELDS
 
 
-def test_customer_ticket_detail_has_exactly_the_row_fields_plus_five() -> None:
+def test_customer_ticket_detail_has_exactly_the_row_fields_plus_six() -> None:
     # The row already carries the apartment (R12.1 as amended), so the detail adds four fields to it,
-    # and the settlement reference of R30.5. The list row has no settlement.
+    # the settlement reference of R30.5 and the cancellation reason of task 30.22 (the one piece of
+    # history a customer sees). The list row has neither.
     assert _fields(schemas.CustomerTicketDetail) == DETAIL_FIELDS
     assert _fields(schemas.CustomerTicketDetail) - _fields(schemas.CustomerTicketRow) == {
         "city",
@@ -223,6 +232,7 @@ def test_customer_ticket_detail_has_exactly_the_row_fields_plus_five() -> None:
         "description",
         "has_photo",
         "locality",
+        "cancellation_reason",
     }
 
 
@@ -443,10 +453,12 @@ def test_history_entry_is_built_from_a_stored_entry() -> None:
         technician_name="Yael",
         created_at=NOW,
         edited_at=LATER,
+        kind="cancellation",  # the column default applies on insert, so a bare object needs it set
     )
     out = schemas.HistoryEntryOut.model_validate(entry).model_dump()
-    assert set(out) == {"id", "entry_text", "technician_name", "created_at", "edited_at"}
+    assert set(out) == {"id", "entry_text", "technician_name", "created_at", "edited_at", "kind"}
     assert out["edited_at"] == LATER
+    assert out["kind"] == "cancellation"
 
 
 def test_customer_record_never_carries_the_hash_or_token_version() -> None:
@@ -607,6 +619,7 @@ def test_the_module_defines_exactly_these_models() -> None:
         "ReportTicketPage",
         "ReportTicketRow",
         "SettingsResponse",
+        "NotificationSettingsResponse",
         "StaffTicketDetail",
         "StaffTicketPage",
         "StaffTicketRow",
@@ -644,6 +657,7 @@ VALID_REQUESTS: dict[str, dict[str, Any]] = {
         "parts_replaced": False,
         "part_ids": [],
     },
+    "CancellationRequest": {"reason": "The resident moved out"},
     "AssignedTechnicianRequest": {"assigned_technician_name": "Yael"},
     "HistoryEntryRequest": {"entry_text": "Done", "technician_name": "Yael"},
     "CustomerCreateRequest": {"phone": "0505556677", "full_name": "Dana Levi"},
@@ -657,6 +671,7 @@ VALID_REQUESTS: dict[str, dict[str, Any]] = {
     "LabelTextsRequest": {"he": "עיר", "en": "City"},
     "LabelsUpdateRequest": {"labels": {"city": {"he": "עיר", "en": "City"}}},
     "SettingsUpdateRequest": {"description_required": True, "photo_upload_enabled": False},
+    "NotificationSettingsRequest": {"notify_emails": ["a@example.com"], "notify_mode": "all"},
 }
 
 
@@ -709,6 +724,17 @@ def test_status_values_reach_the_lifecycle_service_unchecked(value: Any) -> None
     assert cancel.expected_status == value
     change = schemas.StatusChangeRequest.model_validate({"expected_status": value, "target_status": value})
     assert (change.expected_status, change.target_status) == (value, value)
+
+
+def test_a_cancellation_reaches_the_service_with_the_reason_unchecked() -> None:
+    # A missing or non-string reason must get as far as the cancellation service, which names the field.
+    body = {"expected_status": "received", "target_status": "cancelled", "cancellation": {"reason": 5}}
+    cancellation = schemas.StatusChangeRequest.model_validate(body).cancellation
+    assert cancellation is not None
+    assert cancellation.reason == 5
+    assert schemas.CancellationRequest.model_validate({}).reason is None
+    assert schemas.StatusChangeRequest.model_validate({}).cancellation is None
+    assert schemas.StatusChangeRequest.model_validate({"cancellation": None}).cancellation is None
 
 
 def test_a_resolution_reaches_the_service_with_every_value_unchecked() -> None:

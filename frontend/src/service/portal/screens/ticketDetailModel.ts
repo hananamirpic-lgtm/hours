@@ -81,6 +81,19 @@ export function statusAnnouncement(
   return diffStatuses(previous === null ? null : [previous], [next])[0] ?? null;
 }
 
+// --- the cancellation reason -----------------------------------------------------------------------
+
+/**
+ * The reason staff gave for cancelling the ticket (R13.12): shown only on a Cancelled ticket and only when it
+ * has text. `null` shows nothing: not for a ticket the resident cancelled, and not for any other status, even
+ * if a reason is present in the data. The text is returned as it is, so its line breaks stay; the view renders
+ * it as text.
+ */
+export function cancellationReasonOf(ticket: Pick<CustomerTicketDetail, 'status' | 'cancellation_reason'>): string | null {
+  const reason = ticket.cancellation_reason;
+  return ticket.status === 'cancelled' && typeof reason === 'string' && reason.trim() !== '' ? reason : null;
+}
+
 // --- the rows of the detail ------------------------------------------------------------------------
 
 /** The glyph in front of the urgent text. Decorative: the text carries the meaning (R12.6, R23.5). */

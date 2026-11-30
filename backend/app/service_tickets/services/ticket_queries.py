@@ -6,7 +6,9 @@ list) and 16.1, 16.9 (staff detail); design.md, "Staff routes".
 Customer side
 -------------
 * `list_customer_tickets`: only the tickets of the given customer, newest creation time first with the
-  ticket number descending as the tie-breaker, 50 per page.
+  ticket number descending as the tie-breaker, 50 per page. Optional filters (task 30.21: status set,
+  category, apartment substring, `created_date` range) are ANDed after the ownership scope, which is
+  always the first WHERE condition.
 * `get_customer_ticket`: one own ticket. A ticket that belongs to someone else, a ticket that does not
   exist and a number that is not a ticket number at all (including `None` and text that is not five ASCII
   digits in range) raise the same `TicketNotFound`, so a customer cannot tell them apart (R12.3).
@@ -138,6 +140,8 @@ class CustomerTicketDetailView(CustomerTicketRowView):
     description: str
     has_photo: bool
     locality: TicketLocality | None = None
+    #: The text of the ticket's cancellation history entry, when staff cancelled it (task 30.22).
+    cancellation_reason: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -238,13 +242,67 @@ _LOCALITY_COLUMNS = (
 # --------------------------------------------------------------------------------- customer
 
 
+def _customer_conditions(
+    customer_id: uuid.UUID,
+    *,
+    statuses: tuple[str, ...],
+    category_id: uuid.UUID | None,
+    apartment: str | None,
+    date_from: date | None,
+    date_to: date | None,
+) -> list[ColumnElement[bool]]:
+    """The WHERE conditions of the customer list. The ownership scope is always the first one, and no
+    filter can remove or widen it: every filter is ANDed after it (task 30.21)."""
+    conditions: list[ColumnElement[bool]] = [Ticket.customer_id == customer_id]
+    if statuses:
+        conditions.append(Ticket.status.in_(statuses))
+    if category_id is not None:
+        conditions.append(Ticket.category_id == category_id)
+    if apartment:
+        # Case-insensitive "contains"; `%`, `_` and the escape character typed by the customer are literal.
+        conditions.append(Ticket.apartment.icontains(apartment, autoescape=True))
+    if date_from is not None:
+        conditions.append(Ticket.created_date >= date_from)
+    if date_to is not None:
+        conditions.append(Ticket.created_date <= date_to)
+    return conditions
+
+
 def list_customer_tickets(
-    session: Session, customer_id: uuid.UUID, *, page: int = 1
+    session: Session,
+    customer_id: uuid.UUID,
+    *,
+    page: int = 1,
+    statuses: Iterable[str] = (),
+    category_id: uuid.UUID | None = None,
+    apartment: str | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
 ) -> CustomerTicketPageView:
-    """One page (50) of the customer's own tickets, newest first. A page past the end is an empty list."""
+    """One page (50) of the customer's own tickets, newest first. A page past the end is an empty list.
+
+    The filters (task 30.21) are ANDed after the ownership scope and applied before paging, so `total`
+    counts the matching own tickets. `statuses` is the parsed status set (`grammars.parse_status_filter`),
+    empty for no status filter; an unknown status raises `InvalidFilter`. `date_from` after `date_to`
+    raises `InvalidDateRange`. `category_id` is not checked: an unknown or inactive category simply
+    matches nothing (unlike the staff list, which refuses an unknown one). `apartment` is the trimmed
+    search text, matched as a case-insensitive substring of the apartment stored on the ticket.
+    """
     page = _check_page(page)
+    status_set = tuple(dict.fromkeys(statuses))
+    if any(status not in STATUS_VALUES for status in status_set):
+        raise InvalidFilter
+    if date_from is not None and date_to is not None and date_from > date_to:
+        raise InvalidDateRange
     offset = (page - 1) * CUSTOMER_PAGE_SIZE
-    mine = Ticket.customer_id == customer_id
+    conditions = _customer_conditions(
+        customer_id,
+        statuses=status_set,
+        category_id=category_id,
+        apartment=apartment,
+        date_from=date_from,
+        date_to=date_to,
+    )
 
     rows = session.execute(
         select(
@@ -259,7 +317,7 @@ def list_customer_tickets(
             func.count().over().label("total"),
         )
         .join(Category, Category.id == Ticket.category_id)
-        .where(mine)
+        .where(*conditions)
         .order_by(Ticket.created_at.desc(), Ticket.ticket_number.desc())
         .limit(CUSTOMER_PAGE_SIZE)
         .offset(offset)
@@ -270,7 +328,7 @@ def list_customer_tickets(
     elif offset == 0:
         total = 0
     else:
-        total = int(session.execute(select(func.count()).select_from(Ticket).where(mine)).scalar_one())
+        total = int(session.execute(select(func.count()).select_from(Ticket).where(*conditions)).scalar_one())
 
     return CustomerTicketPageView(
         items=tuple(
@@ -310,6 +368,16 @@ def get_customer_ticket(
             Category.name_he,
             Category.name_en,
             *_LOCALITY_COLUMNS,
+            # The one piece of history a customer sees (task 30.22): the reason of a staff cancel, of this
+            # ticket only (correlated on the ticket row, which the WHERE below already scopes to the owner).
+            # The latest one, though a cancelled ticket is final and has exactly one.
+            select(HistoryEntry.entry_text)
+            .where(HistoryEntry.ticket_id == Ticket.id, HistoryEntry.kind == "cancellation")
+            .order_by(HistoryEntry.created_at.desc(), HistoryEntry.id.desc())
+            .limit(1)
+            .correlate(Ticket)
+            .scalar_subquery()
+            .label("cancellation_reason"),
         )
         .join(Category, Category.id == Ticket.category_id)
         .outerjoin(Locality, Locality.id == Ticket.locality_id)
@@ -329,6 +397,7 @@ def get_customer_ticket(
         description=row.description,
         has_photo=bool(row.has_photo),
         locality=_locality(row),
+        cancellation_reason=row.cancellation_reason,
     )
 
 

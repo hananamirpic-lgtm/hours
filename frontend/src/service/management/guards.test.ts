@@ -3,24 +3,29 @@
 // the auth provider are not rendered here; `GuardViews` holds what they render and takes the decision as a prop.
 import { createElement, type ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { I18nextProvider } from 'react-i18next';
-import { Navigate } from 'react-router-dom';
+import { I18nextProvider, useTranslation } from 'react-i18next';
+import { NavLink, Navigate } from 'react-router-dom';
 import { StaticRouter } from 'react-router-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { UserRole } from '@/api/types';
+import { homePathFor } from '@/app/navigation';
+import { TICKETS_NAV_ITEM, consoleNavItems } from '@/service/gates/technicianRouting';
 import { createPortalI18n, type PortalLanguage } from '@/service/portal/portalI18n';
 import {
+  BACK_TO_CONSOLE_ENTRY,
   CONFIG_NAV,
   TICKET_NAV,
   configStaffDecision,
   isConfigStaffRole,
   isTicketStaffRole,
   managementNav,
+  showsBackToConsole,
   ticketStaffDecision,
   type TicketStaffDecision,
 } from './guards';
 import { ConfigStaffView, TicketStaffView } from './GuardViews';
 import { NotAuthorizedPage } from './NotAuthorizedPage';
+import { SERVICE_NAMESPACE } from './namespace';
 import en from '@/i18n/locales/en/service.json';
 import he from '@/i18n/locales/he/service.json';
 
@@ -97,7 +102,7 @@ describe('managementNav', () => {
   });
 
   it.each(['admin', 'operations_admin'] as const)(
-    '%s also gets the six configuration entries, settlements, parts and branding included (R19.1, R28.1, R29.6, R30.1)',
+    '%s also gets the seven configuration entries, settlements, parts, branding and notifications included (R19.1, R28.1, R29.6, R30.1, R32.2)',
     (role) => {
       expect(paths(managementNav(role).configuration)).toEqual([
         '/tickets/settings/categories',
@@ -106,6 +111,7 @@ describe('managementNav', () => {
         '/tickets/settings/labels',
         '/tickets/settings/options',
         '/tickets/settings/branding',
+        '/tickets/settings/notifications',
       ]);
     },
   );
@@ -115,6 +121,7 @@ describe('managementNav', () => {
     expect(labels['/tickets/settings/localities']).toBe('management.nav.localities');
     expect(labels['/tickets/settings/parts']).toBe('management.nav.parts');
     expect(labels['/tickets/settings/branding']).toBe('management.nav.branding');
+    expect(labels['/tickets/settings/notifications']).toBe('management.nav.notifications');
   });
 
   it('gives the technician no configuration entry, and so no link to the new screens', () => {
@@ -129,6 +136,60 @@ describe('managementNav', () => {
     expect(CONFIG_NAV.some((entry) => entry.end)).toBe(false);
   });
 });
+
+describe('the link back to the Hours console (task 30.26, R19.18)', () => {
+  it('is shown to admin and operations_admin and to no other role', () => {
+    expect(ALL_ROLES.filter(showsBackToConsole)).toEqual(['admin', 'operations_admin']);
+    expect(showsBackToConsole('technician')).toBe(false);
+    expect(showsBackToConsole(undefined)).toBe(false);
+  });
+
+  it('is shown to exactly the roles whose console has the tickets entry', () => {
+    for (const role of ALL_ROLES) {
+      const consoleHasTickets = consoleNavItems(role, 'on').some((item) => item.to === TICKETS_NAV_ITEM.to);
+      expect(showsBackToConsole(role)).toBe(consoleHasTickets);
+    }
+  });
+
+  it.each(['admin', 'operations_admin'] as const)('%s gets one entry, to the console home, above the tickets', (role) => {
+    const nav = managementNav(role);
+    expect(nav.back).toEqual([BACK_TO_CONSOLE_ENTRY]);
+    expect(BACK_TO_CONSOLE_ENTRY.to).toBe(homePathFor(role));
+    expect(BACK_TO_CONSOLE_ENTRY.to).toBe('/');
+    expect(BACK_TO_CONSOLE_ENTRY.end).toBe(true);
+    expect(nav.main).toEqual(TICKET_NAV);
+  });
+
+  it('gives the technician and every other role no link back', () => {
+    for (const role of ALL_ROLES.filter((candidate) => !isConfigStaffRole(candidate))) {
+      expect(managementNav(role).back).toEqual([]);
+    }
+    expect(managementNav(undefined).back).toEqual([]);
+  });
+
+  it.each(['en', 'he'] as const)('has its texts in %s', (language) => {
+    const nav = text[language].management.nav;
+    expect(nav.backToConsole).toBe(language === 'he' ? 'חזרה למערכת השעות' : 'Back to Hours');
+    expect(nav.backToConsoleLabel.trim()).not.toBe('');
+  });
+
+  it.each(['en', 'he'] as const)('renders as a link to the console home in %s', (language) => {
+    const html = render(
+      language,
+      createElement(NavLink, { to: BACK_TO_CONSOLE_ENTRY.to, end: BACK_TO_CONSOLE_ENTRY.end, className: 'nav-link' }, createElement(BackLabel)),
+      '/tickets/list',
+    );
+    expect(html).toContain('href="/"');
+    expect(html).toContain(text[language].management.nav.backToConsole);
+    // Inside the ticket screens the console link is never the active entry.
+    expect(html).not.toContain('aria-current');
+  });
+});
+
+function BackLabel(): string {
+  const { t } = useTranslation(SERVICE_NAMESPACE);
+  return t(BACK_TO_CONSOLE_ENTRY.labelKey);
+}
 
 // --- markup ------------------------------------------------------------------------------------------------
 

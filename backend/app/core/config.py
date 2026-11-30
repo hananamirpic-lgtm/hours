@@ -164,6 +164,12 @@ class Settings(BaseSettings):
     service_client_ip_header: str = ""
     service_trusted_proxy_cidrs: str = ""
     service_accessibility_contact: str = ""
+    # Credentials of the SMTP relay that sends the new-ticket e-mail (task 30.27). Empty username: send plain,
+    # as to the local MailHog. A username: STARTTLS then login, as Amazon SES on port 587 needs. The host,
+    # the port and the sender address are the `smtp_*` values above. The password is a secret: a SecretStr,
+    # never logged and never in a response.
+    service_smtp_username: str = ""
+    service_smtp_password: SecretStr = SecretStr("")
 
     @field_validator("jwt_secret_key", "encryption_key")
     @classmethod

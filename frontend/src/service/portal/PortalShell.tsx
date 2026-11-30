@@ -1,6 +1,6 @@
 // The page frame of every portal screen that sits behind the flag gate: skip link, header with the
-// language switch, `<main id="main">`, and the footer with the accessibility statement link and the
-// accessibility contact (R8.4, R23.9, R23.10, R23.3; design "Page structure"). The company branding (logo
+// language switch, `<main id="main">`, and the footer with the accessibility statement link (R8.4, R23.9,
+// R23.3; design "Page structure"). The footer shows no accessibility contact (task 30.19). The company branding (logo
 // and name, R28.3) is the first thing inside `<main>`, above the routed screen, so every screen shows it
 // once, including sign-in, the forced change-password screen and the accessibility statement.
 //
@@ -8,7 +8,6 @@
 // `/service/accessibility` (router link, so the `/service` basename is added).
 import type { MouseEvent } from 'react';
 import { Link, Outlet } from 'react-router-dom';
-import { useAccessibilityContact } from '../api/features';
 import { LanguageSwitch } from './LanguageSwitch';
 import { useCustomerToken } from './customerToken';
 import { PortalBranding } from './PortalBranding';
@@ -18,8 +17,9 @@ import { signOutCustomer } from './session';
 export const MAIN_ID = 'main';
 
 /**
- * The contact wrapped in Unicode directional isolates (LRI ... PDI): a phone number or e-mail address
- * keeps its left-to-right digit order inside a right-to-left sentence, and the text stays one string.
+ * Text wrapped in Unicode directional isolates (LRI ... PDI): a date or number keeps its left-to-right
+ * digit order inside a right-to-left sentence, and the text stays one string. Used by the statement's
+ * last-updated date.
  */
 export function isolateLtr(text: string): string {
   return `\u2066${text}\u2069`;
@@ -34,7 +34,6 @@ function skipToMain(event: MouseEvent<HTMLAnchorElement>): void {
 export function PortalShell() {
   const { t } = usePortalTranslation();
   const token = useCustomerToken();
-  const contact = useAccessibilityContact();
 
   return (
     <div className="portal-app">
@@ -64,7 +63,6 @@ export function PortalShell() {
       </main>
       <footer className="portal-footer">
         <Link to="/accessibility">{t('portal.footer.accessibilityLink')}</Link>
-        {contact !== null && <p>{t('portal.footer.accessibilityContact', { contact: isolateLtr(contact) })}</p>}
       </footer>
     </div>
   );

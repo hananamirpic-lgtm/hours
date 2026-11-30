@@ -31,7 +31,7 @@
  * would be unsafe, so it is 'unknown' and the user may retry.
  */
 
-import { skipToken, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 
 /** The state of the flag as the front end sees it, once discovery has finished. */
 export type FeatureFlagState = 'on' | 'off' | 'unknown';
@@ -64,7 +64,8 @@ export const featuresKeys = {
  * Where the accessibility contact of the last `on` answer is kept (R23.10, design "Feature discovery").
  * It is a separate cache entry written by the same request, so the flag's own entry above keeps its
  * plain `'on' | 'off'` data and one request serves both. The root differs from `featuresKeys.all` so
- * that invalidating the flag never touches it.
+ * that invalidating the flag never touches it. No portal screen reads it any more (task 30.19 removed
+ * the contact from the footer and the statement); the parsing stays so the answer shape is unchanged.
  */
 export const featuresContactKey = ['features-contact'] as const;
 
@@ -203,16 +204,4 @@ export function useFeatures(options: UseFeaturesOptions = {}): UseFeaturesResult
     },
     isFetching: query.isFetching,
   };
-}
-
-/** The accessibility contact from the feature-discovery answer, or null while unknown, off or empty. */
-export function useAccessibilityContact(): string | null {
-  const query = useQuery<string | null>({
-    queryKey: featuresContactKey,
-    // Never fetches: the value is written by the feature-flag request above.
-    queryFn: skipToken,
-    staleTime: Infinity,
-    gcTime: Infinity,
-  });
-  return query.data ?? null;
 }

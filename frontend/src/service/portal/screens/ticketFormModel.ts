@@ -150,9 +150,20 @@ export interface PrefillSource {
   readonly locality?: { readonly id: string } | null;
 }
 
+/** How `initialValues` fills the form. */
+export interface PrefillOptions {
+  /**
+   * Whether the Phone number starts with the record's phone. Default true (the staff new-ticket page,
+   * R26.2). The resident portal passes false: its field starts empty and the resident types the contact
+   * number each time (R9.2).
+   */
+  readonly prefillPhone?: boolean;
+}
+
 /**
- * The values the form opens with: City, Apartment number and Phone number from the Customer_Record
- * (empty where the record holds none), and nothing else. No category is chosen and Urgent is off.
+ * The values the form opens with: City and Apartment number from the Customer_Record (empty where the
+ * record holds none), the Phone number from the record unless `options.prefillPhone` is false (then
+ * empty), and nothing else. No category is chosen and Urgent is off.
  *
  * While the settlement list is active (`settlements.required`), the City field is the settlement choice:
  * the customer's settlement is preselected when it is in the list, otherwise nothing is (R30.6), and the
@@ -161,13 +172,15 @@ export interface PrefillSource {
 export function initialValues(
   me: PrefillSource,
   settlements?: { readonly required: boolean; readonly localities: readonly FormLocality[] },
+  options: PrefillOptions = {},
 ): FormValues {
   const choice = settlements?.required === true;
+  const prefillPhone = options.prefillPhone ?? true;
   return {
     city: choice ? '' : (me.city ?? ''),
     ...(choice ? { localityId: prefillLocalityId(me.locality, settlements.localities) } : {}),
     apartment: me.apartment ?? '',
-    phone: me.phone,
+    phone: prefillPhone ? me.phone : '',
     categoryId: '',
     description: '',
     urgent: false,
@@ -330,6 +343,46 @@ export function withoutFieldError(fieldErrors: FieldErrors, field: string): Fiel
 export function shownErrors(serverErrors: FieldErrors, photo: { readonly size: number } | null, photoUploadEnabled: boolean): FieldErrors {
   const clientCode = photoUploadEnabled ? clientPhotoError(photo) : null;
   return clientCode === null ? serverErrors : { photo: clientCode, ...serverErrors };
+}
+
+// --- "report another fault for this apartment" (task 30.20; R9, R23) --------------------------------
+
+/** Which submit button was pressed: the usual one (goes to the confirmation) or the "another fault" one (stays). */
+export type SubmitAction = 'submit' | 'another';
+
+/** The `name` and `value` of the second submit button. The primary button has no name, so Enter keeps using it. */
+export const ANOTHER_BUTTON_NAME = 'intent';
+export const ANOTHER_BUTTON_VALUE = 'another';
+
+/** The id of the success message shown above the form after "report another fault". */
+export const ANOTHER_SENT_ID = 'ticket-form-another-sent';
+
+/**
+ * The values the form keeps after a ticket was sent with "report another fault for this apartment": the
+ * place (settlement id or city), the apartment and the phone exactly as typed. The category, the
+ * description and Urgent start again; the photo is cleared by the caller.
+ */
+export function valuesForAnotherTicket(values: FormValues): FormValues {
+  return {
+    city: values.city,
+    ...(values.localityId !== undefined ? { localityId: values.localityId } : {}),
+    apartment: values.apartment,
+    phone: values.phone,
+    categoryId: '',
+    description: '',
+    urgent: false,
+  };
+}
+
+/**
+ * The text key of each submit button. While a request is pending only the pressed button shows the
+ * pending text; the other keeps its own label (both are disabled by the caller).
+ */
+export function submitLabelKeys(pending: boolean, pressed: SubmitAction): { submit: string; another: string } {
+  return {
+    submit: pending && pressed === 'submit' ? 'portal.form.submitting' : 'portal.form.submit',
+    another: pending && pressed === 'another' ? 'portal.form.submitting' : 'portal.form.submitAnother',
+  };
 }
 
 // --- confirmation ----------------------------------------------------------------------------------

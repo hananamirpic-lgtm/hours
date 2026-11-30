@@ -8,12 +8,14 @@ import {
   brandingFormData,
   fetchBrandingLogo,
   getBranding,
+  getNotificationSettings,
   localitiesApi,
   namedListClient,
   namedListKey,
   partsApi,
   staffListKeys,
   updateBranding,
+  updateNotificationSettings,
   type NamedListApi,
 } from './staffLists';
 
@@ -293,5 +295,71 @@ describe('the query keys', () => {
   it('sit under the staff root, so one invalidation of it refreshes them all', () => {
     for (const key of Object.values(staffListKeys)) expect(key[0]).toBe('service-staff');
     expect(staffListKeys.brandingLogo.slice(0, 2)).toEqual(staffListKeys.branding);
+  });
+});
+
+describe('the new-ticket e-mail settings (task 30.28)', () => {
+  it('GETs /staff/notification-settings with the staff bearer token', async () => {
+    setAccessTokenGetter(() => 'staff-token');
+    const stored = { notify_emails: ['a@x.com'], notify_mode: 'urgent' };
+    const fetchMock = stubFetch(answer(200, stored));
+    await expect(getNotificationSettings()).resolves.toEqual(stored);
+    const { url, init } = lastCall(fetchMock);
+    expect(url).toBe('/api/service/staff/notification-settings');
+    expect(init.method).toBe('GET');
+    expect((init.headers as Record<string, string>).Authorization).toBe('Bearer staff-token');
+  });
+
+  it('reads the empty default', async () => {
+    stubFetch(answer(200, { notify_emails: [], notify_mode: 'all' }));
+    await expect(getNotificationSettings()).resolves.toEqual({ notify_emails: [], notify_mode: 'all' });
+  });
+
+  it('PUTs both members as JSON with the staff bearer token and returns what the server stored', async () => {
+    setAccessTokenGetter(() => 'staff-token');
+    const stored = { notify_emails: ['a@x.com', 'b@x.com'], notify_mode: 'all' };
+    const fetchMock = stubFetch(answer(200, stored));
+    await expect(
+      updateNotificationSettings({ notify_emails: ['A@x.com', 'b@x.com'], notify_mode: 'all' }),
+    ).resolves.toEqual(stored);
+    const { url, init } = lastCall(fetchMock);
+    expect(url).toBe('/api/service/staff/notification-settings');
+    expect(init.method).toBe('PUT');
+    expect(JSON.parse(init.body as string)).toEqual({ notify_emails: ['A@x.com', 'b@x.com'], notify_mode: 'all' });
+    const headers = init.headers as Record<string, string>;
+    expect(headers['Content-Type']).toBe('application/json');
+    expect(headers.Authorization).toBe('Bearer staff-token');
+  });
+
+  it('keeps the code and the fields of a 422', async () => {
+    stubFetch(
+      answer(422, {
+        detail: {
+          error: {
+            code: 'too_many_notify_emails',
+            fields: { notify_emails: 'too_many_notify_emails', notify_mode: 'invalid_notify_mode' },
+          },
+        },
+      }),
+    );
+    const error = await updateNotificationSettings({ notify_emails: [], notify_mode: 'all' }).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(StaffApiError);
+    expect(error).toMatchObject({
+      code: 'too_many_notify_emails',
+      fields: { notify_emails: 'too_many_notify_emails', notify_mode: 'invalid_notify_mode' },
+    });
+  });
+
+  it('gives the role refusal, network and generic codes like the other settings', async () => {
+    stubFetch(answer(403, { detail: { error: { code: 'insufficient_role' } } }));
+    await expect(getNotificationSettings()).rejects.toMatchObject({ code: 'insufficient_role' });
+    stubFetch(new TypeError('Failed to fetch'));
+    await expect(getNotificationSettings()).rejects.toMatchObject({ code: 'network' });
+    stubFetch(answer(200));
+    await expect(getNotificationSettings()).rejects.toMatchObject({ code: 'generic' });
+  });
+
+  it('has its own query key under service-staff', () => {
+    expect(staffListKeys.notifications).toEqual(['service-staff', 'notification-settings']);
   });
 });

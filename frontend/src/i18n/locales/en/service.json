@@ -86,6 +86,20 @@
         "previous": "Previous",
         "next": "Next",
         "page": "Page {{page}} of {{pages}}"
+      },
+      "filters": {
+        "title": "Search my tickets",
+        "dateFrom": "From date",
+        "dateTo": "To date",
+        "allCategories": "All categories",
+        "allStatuses": "All statuses",
+        "selectedCategory": "Selected category",
+        "search": "Search",
+        "clear": "Clear",
+        "found_one": "Found 1 ticket.",
+        "found_two": "Found 2 tickets.",
+        "found_other": "Found {{count}} tickets.",
+        "noMatches": "No tickets match your search."
       }
     },
     "urgent": {
@@ -105,6 +119,8 @@
       "errorSummary": "Correct the fields marked in the form.",
       "submit": "Send ticket",
       "submitting": "Sending…",
+      "submitAnother": "Submit and report another fault for this apartment",
+      "anotherSent": "Ticket {{number}} was sent. You can report another fault for the same apartment.",
       "cancel": "Cancel and return to the list",
       "submitFailed": "We could not confirm that the ticket was sent. Check your ticket list before you send it again.",
       "loadError": "Could not load the form right now.",
@@ -139,6 +155,7 @@
         "pending": "Cancelling…"
       },
       "cancelFailed": "Could not cancel the ticket.",
+      "cancellationReason": "Cancellation reason",
       "notFound": {
         "title": "Ticket not found",
         "body": "The ticket you asked for does not exist or does not belong to your account.",
@@ -146,8 +163,7 @@
       }
     },
     "footer": {
-      "accessibilityLink": "Accessibility statement",
-      "accessibilityContact": "Accessibility requests: {{contact}}"
+      "accessibilityLink": "Accessibility statement"
     },
     "notFound": {
       "title": "Page not found",
@@ -183,7 +199,10 @@
       "signOut": "Sign out",
       "localities": "Settlements",
       "parts": "Replaceable parts",
-      "branding": "Branding"
+      "branding": "Branding",
+      "notifications": "Notifications",
+      "backToConsole": "Back to Hours",
+      "backToConsoleLabel": "Hours system"
     },
     "common": {
       "loading": "Loading…",
@@ -323,10 +342,26 @@
         "edit": "Edit entry",
         "created": "Created {{when}}",
         "edited": "Edited {{when}}",
-        "by": "Technician: {{name}}"
+        "by": "Technician: {{name}}",
+        "cancelledBy": "Cancelled by {{name}}"
       },
       "partsReplaced": {
         "heading": "Parts replaced"
+      },
+      "cancel": {
+        "action": "Cancel ticket",
+        "open": "Cancel ticket…",
+        "title": "Cancel ticket",
+        "message": "Cancel ticket {{number}}? A cancelled ticket cannot be reopened. The resident sees the reason you enter.",
+        "reasonLabel": "Reason for the cancellation",
+        "reasonHint": "Up to {{max}} characters. The resident sees this text.",
+        "counter": "{{count}} / {{max}}",
+        "reasonError": "Enter the reason for the cancellation (up to 1000 characters).",
+        "confirm": "Cancel the ticket",
+        "back": "Back",
+        "pending": "Cancelling…",
+        "failed": "The ticket could not be cancelled.",
+        "success": "Ticket {{number}} was cancelled."
       },
       "resolve": {
         "title": "Mark the ticket as resolved",
@@ -613,6 +648,19 @@
         "saved": "The branding was saved.",
         "noChanges": "There are no changes to save.",
         "loadError": "Could not load the branding."
+      },
+      "notifications": {
+        "title": "Notifications",
+        "subtitle": "An e-mail to staff when a resident opens a new ticket.",
+        "emailsLegend": "E-mail addresses",
+        "emailsHint": "Up to 3 addresses. Clear a field to remove its address.",
+        "emailLabel": "E-mail address {{number}}",
+        "modeLegend": "Send an e-mail for",
+        "modeAll": "Every new ticket",
+        "modeUrgent": "Urgent tickets only",
+        "help": "Nothing is sent while no address is entered. The residents' phone numbers and names are never included in the e-mail.",
+        "saved": "The notification settings were saved.",
+        "loadError": "Could not load the notification settings."
       }
     }
   },
@@ -704,6 +752,9 @@
     "logo_dimensions_too_large": "The logo dimensions are too large. Choose a smaller image.",
     "logo_too_large": "The logo is too large. Choose a file of up to 1 MB.",
     "export_too_large": "The report has too many tickets to export. Narrow the filters.",
+    "invalid_notify_email": "Enter a valid e-mail address, for example name@example.com.",
+    "too_many_notify_emails": "Enter at most 3 e-mail addresses.",
+    "invalid_notify_mode": "Choose whether to send an e-mail for every new ticket or only for urgent tickets.",
     "service_unavailable": "The service is not available at the moment. Try again in a few moments.",
     "photo_storage_unavailable": "The photo could not be saved right now. Try again later."
   },
@@ -726,9 +777,6 @@
       "limitationsTitle": "Known limitations",
       "limitation1": "A full formal accessibility audit of the portal has not been done yet, so there may be issues that have not been found.",
       "limitation2": "A photo attached to a ticket is described in text only by the ticket number and the category, not by what the photo shows.",
-      "contactTitle": "Accessibility requests",
-      "contact": "For accessibility requests and comments, contact: {{contact}}",
-      "contactMissing": "The contact details for accessibility requests have not been set yet.",
       "lastUpdated": "Last updated: {{date}}",
       "lastUpdatedDate": "22/11/2026"
     },

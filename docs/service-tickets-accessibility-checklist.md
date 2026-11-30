@@ -2,7 +2,7 @@
 
 This checklist is for a person who tests the service ticket portal and the ticket management screens by hand. You do not need to read code. It covers what the automated scan (axe, task 25.2) cannot judge: screen reader use, keyboard use, real colour contrast, 200 % text size in real browsers, and touch target size.
 
-Requirements covered: R23.1 to R23.15, R8.9 (layout from 320 px), R12.5 and R17.5 (polling), and for the round-two screens R28.3, R28.4, R28.7 (branding header), R29.4 and R29.5 (Resolve form), R30.8 (settlement dialog) and R31.6 (Excel export). The target is Israeli standard IS 5568 (WCAG 2.0) level AA. This pass is a self-check. It is not a formal conformance audit.
+Requirements covered: R23.1 to R23.15, R8.9 (layout from 320 px), R12.5 and R17.5 (polling), and for the round-two screens R28.3, R28.4, R28.7 (branding header), R29.4 and R29.5 (Resolve form), R30.8 (settlement dialog), R31.6 (Excel export) and R32.9 (notification settings). The target is Israeli standard IS 5568 (WCAG 2.0) level AA. This pass is a self-check. It is not a formal conformance audit.
 
 ## 1. Before you start
 
@@ -10,9 +10,9 @@ Requirements covered: R23.1 to R23.15, R8.9 (layout from 320 px), R12.5 and R17.
 
 - [ ] A **test environment** is running the build you want to accept. Do not test on production data.
 - [ ] The feature flag is **on**: `SERVICE_TICKETS_ENABLED=true` in the environment of that build. Check: `/api/features` returns `service_tickets: true`, and `/service` shows the sign-in screen (with the flag off it shows the "service unavailable" page instead).
-- [ ] `SERVICE_ACCESSIBILITY_CONTACT` is set to a real phone number or email address. Without it the accessibility statement shows a "contact details not set" message and the footer shows no contact.
+- [ ] `SERVICE_ACCESSIBILITY_CONTACT` is set (a flag-on deploy needs it for its pre-flight check). The portal does not display it (task 30.19), so its value does not affect any check below.
 - [ ] At least one **category** is active (otherwise the ticket form cannot be completed).
-- [ ] **Round-two data** is entered, so the screens of sections 4 (P4s, P4b) and 5 (M3r, M3p, M5e, M8 to M11) have something to show:
+- [ ] **Round-two data** is entered, so the screens of sections 4 (P4s, P4b) and 5 (M3r, M3p, M5e, M8 to M12) have something to show:
   - [ ] At least **three active settlements** (Settings, Settlements / הגדרות, ישובים), one with a long name and one whose name contains a quote or an ampersand. With no settlement the City field stays free text and P4s cannot be run.
   - [ ] At least **three active replaceable parts** (Settings, Replaceable parts / חלקים להחלפה) and one inactive part.
   - [ ] **Branding** (Settings, Branding / לוגו ושם החברה) with a company name and a logo. For P4b also prepare three states: name and logo, name only, logo only, and a state with neither. A test name such as `<b>Test</b> & Co` shows whether markup is shown as plain text.
@@ -24,7 +24,7 @@ Requirements covered: R23.1 to R23.15, R8.9 (layout from 320 px), R12.5 and R17.
 |---|---|---|
 | Resident A, state **initial password** (1234) | Forced change-password screen | Create in Management, Customers, "New customer". New customers must change the password at first sign-in. |
 | Resident B, password already changed, with **no tickets** | Empty ticket list | |
-| Resident C, password already changed, with **at least 3 tickets** in different statuses (received, in progress, resolved, cancelled), at least one marked **urgent**, and one with a **photo** and one without | List, detail, cancel dialog | Use a JPEG under 10 MB for the photo. |
+| Resident C, password already changed, with **at least 3 tickets** in different statuses (received, in progress, resolved, cancelled), at least one marked **urgent**, and one with a **photo** and one without | List, detail, cancel dialog, list filters (P3f) | Use a JPEG under 10 MB for the photo. For P3f the tickets also need at least two categories, two different apartment numbers and two different opening dates. |
 | Staff: role `admin` or `operations_admin` | All Management screens | |
 | Staff: role `technician` | Not-authorized and "not available" checks, and the Resolve form (M3r) | A technician sees no configuration screens (also not Settlements, Replaceable parts or Branding). A technician can resolve a ticket and choose parts but cannot add parts. |
 | Staff: a role outside admin, operations_admin and technician (for example accounting) | "Not authorized" screen | Optional but required for the not-authorized row. |
@@ -67,6 +67,7 @@ Portal screens are under `/service`. Management screens are under `/tickets`.
 | P2 | Forced change-password | `/service` (signed in as Resident A) | Sign in as Resident A. |
 | P3 | Ticket list with tickets | `/service` | Sign in as Resident C. |
 | P3e | Ticket list, empty | `/service` | Sign in as Resident B. |
+| P3f | Ticket list search and status filters | `/service`, `/service?status=closed` | Sign in as Resident C. The form above the list. |
 | P4 | New ticket form | `/service/new` | "New ticket" / "קריאה חדשה". |
 | P4e | New ticket form with validation errors | `/service/new` | Press "Send ticket" / "שליחת הקריאה" with the required fields empty. |
 | P4s | Settlement selection dialog | `/service/new` | Activate the City / ישוב control while at least one settlement is active. |
@@ -86,11 +87,13 @@ Portal screens are under `/service`. Management screens are under `/tickets`.
 | M7 | Not authorized | any `/tickets/...` address | Sign in as a role outside the three staff roles, or open a Management address while signed in as a resident. |
 | M3r | Resolve form on the ticket detail | `/tickets/list/<number>` and `/tickets/list/<number>?resolve=1` | On an In progress ticket choose the Resolved action in the "Change status" section, or use "Resolve…" / "סימון כטופלה…" in the ticket list. |
 | M3p | Parts selection dialog (inside the Resolve form) | same | In the Resolve form tick "Part replaced" / "חלק הוחלף" and press "Choose parts…" / "בחירת חלקים…". |
+| M3c | Cancel dialog on the ticket detail (staff) | `/tickets/list/<number>` | On a Received or In progress ticket press "Cancel ticket…" / "ביטול קריאה…" in the "Change status" section. |
 | M5e | Reports filters and Export to Excel | `/tickets/reports` | "Reports"; the filters "Part replaced" and "Settlement" and the button "Export to Excel" / "ייצוא ל-Excel". |
 | M8 | Staff New ticket (customer picker) | `/tickets/list/new` | "New ticket" in the ticket list or on the dashboard. |
 | M9 | Settlements | `/tickets/settings/localities` | "System settings", "Settlements" / "ישובים". |
 | M10 | Replaceable parts | `/tickets/settings/parts` | "System settings", "Replaceable parts" / "חלקים להחלפה". |
 | M11 | Branding (with file upload) | `/tickets/settings/branding` | "System settings", "Branding" / "לוגו ושם החברה". |
+| M12 | Notifications (e-mail for new tickets) | `/tickets/settings/notifications` | "System settings", "Notifications" / "התראות במייל". |
 
 ---
 
@@ -269,6 +272,21 @@ Common: A, B, C, D6, D7, E, F, G, H, I.
 - [ ] Pagination (if more than one page; add enough tickets or lower the page size in the test environment): the navigation is "List pages" / "עמודי הרשימה", the buttons read "Previous" and "Next", and "Page 1 of 2" is read. After changing page, focus goes to the `h1`.
 - [ ] A page number that does not exist in the address shows "That page is not available. Showing page N." and the message is read.
 
+### P3f. Ticket list search and status filters (Resident C)
+
+Common: A, B, C, D4, D7, E, F, G, H, I. Requirements R12.12 and R23. Check it in Hebrew (RTL) and in English, and at 320 px and at 200 % text zoom.
+
+- [ ] The form above the list is a search landmark named "Search my tickets" / "חיפוש בקריאות שלי" (it appears in the landmark list, A3). There is still exactly one `h1`, "My tickets" / "הקריאות שלי".
+- [ ] Every control has a visible label that is read on focus: "From date" / "מתאריך", "To date" / "עד תאריך", "Apartment number" / "מספר דירה", "Category" / "קטגוריה", "Status" / "סטטוס". The two date fields are native date controls and can be set with the keyboard. The apartment field stops at 20 characters.
+- [ ] The category select lists "All categories" / "כל הקטגוריות" first and then only the active categories, in the current language. The status select lists "All statuses" / "כל הסטטוסים", then Received, In Progress, Resolved, Cancelled (נקלטה במערכת, בטיפול, טופלה, בוטלה). The "closed" status reads "Resolved" / "טופלה".
+- [ ] The buttons "Search" / "חיפוש" and "Clear" / "ניקוי" have visible text, are at least 44 by 44 (G), and are reached in the order From date, To date, Apartment number, Category, Status, Search, Clear. Enter in the apartment field runs the search.
+- [ ] After "Search" the list shows only the matching tickets and the live region reads "Found N tickets." / "נמצאו N קריאות." without moving focus, like the other messages of section D. The count is read once, not again at the next 30-second reload (D7). Searching again with unchanged values also reads the count.
+- [ ] A search with no match shows "No tickets match your search." / "לא נמצאו קריאות התואמות לחיפוש." (read in the live region as well), not "You have no service tickets yet.", and the form stays so the search can be changed.
+- [ ] "Clear" empties every field, shows the full list, and reads the count.
+- [ ] The filters are in the address (for example `?status=closed&apartment=12`). Reload keeps the values in the form and the filtered list. The browser Back button returns to the earlier search and the form shows its values. A new search goes back to page 1 (when there is more than one page) and the page links keep the filters.
+- [ ] A start date after the end date: the error "Error: The date range is not valid. …" / "שגיאה: טווח התאריכים אינו תקין. …" shows below the two date fields, the fields are marked invalid, and the screen reader reads the error when the field is focused (`aria-describedby`) and in the live region. It does not show the "Could not load your tickets." message, and the list is not retried every 30 seconds. Change a date and search again: the error goes.
+- [ ] A hand-edited address with an unknown category (`?category_id=zzz`) shows the error "One of the selected filters is not valid." below the apartment, category and status fields, and the category select shows "Selected category" / "הקטגוריה שנבחרה", not "All categories".
+- [ ] In Hebrew the form fields, labels and buttons are mirrored (first field on the right), and the date and apartment values are not scrambled. At 320 px and at 200 % zoom the fields stack and nothing is cut off or overlaps.
 ### P3e. Ticket list, empty (Resident B)
 
 Common: A, B, C, E, F, G, H.
@@ -286,7 +304,8 @@ Common: A, B, C, D4, E, F, G, H, I.
 - [ ] The category select opens with the keyboard and lists the active categories in the current language. The first option "Choose a category" / "בחרו קטגוריה" is not a valid choice.
 - [ ] Photo control: with the keyboard, Tab to "Choose a photo", press Enter or Space, the file picker opens. On the phone, the picker offers camera and gallery. After choosing, "Photo selected: <file name>" is read, a preview appears with the alternative text "The photo to attach to the ticket" / "התמונה שתצורף לקריאה", and "Remove the photo" removes it and returns focus to a sensible control.
 - [ ] The Urgent checkbox can be ticked with Space. Its help text "Select if the problem is urgent." is read.
-- [ ] Tab order is Settlement, Apartment, Category, Description, Photo, Urgent, "Send ticket", "Cancel and return to the list" (reading order).
+- [ ] Tab order is Settlement, Apartment, Phone, Category, Description, Photo, Urgent, "Send ticket", "Submit and report another fault for this apartment" / "שליחת הקריאה ופתיחת תקלה נוספת על דירה זאת", "Cancel and return to the list" (reading order). Enter in a text field sends with "Send ticket" and goes to the confirmation. Both submit buttons have visible text, wrap onto separate lines at 320 px and at 200 % text zoom in Hebrew (RTL) and English, and show "Sending…" on the pressed button only while both are disabled.
+- [ ] "Submit and report another fault" (task 30.20): after it succeeds the form stays open, Settlement/City, Apartment and Phone keep what was typed, Category, Description, Urgent and the photo are cleared, focus is on the Category select, and above the form a message "Ticket <number> was sent. You can report another fault for the same apartment." / "קריאה מספר <number> נשלחה. אפשר לפתוח קריאה נוספת לאותה דירה." is read once by the screen reader (as a status, without interrupting). The number is in left-to-right order inside the Hebrew sentence. The ticket list shows the new ticket.
 - [ ] Sending: the button reads "Sending…" / "שולח…" and a second activation is not possible while sending.
 - [ ] Language switch keeps every typed value, the chosen category, the Urgent tick and the chosen photo, and keeps focus on the switch.
 - [ ] Phone keypad and the on-screen keyboard do not hide the focused field (B6).
@@ -354,6 +373,7 @@ Common: A, B, C, D3, D6, D7, E, F, G, H, I.
 - [ ] **Without photo:** no empty image, no broken image icon, and no stray "image" announcement.
 - [ ] The status is text, and the urgent marker is text.
 - [ ] "Cancel ticket" / "ביטול הקריאה" appears only for a ticket that can still be cancelled. It does not appear for resolved or cancelled tickets.
+- [ ] **Cancellation reason block (R13.12).** Open a ticket that staff cancelled with a reason (see M3c). Below the fields there is a block with the heading "Cancellation reason" / "סיבת הביטול" (an `h2`), and the screen reader reads the heading and then the reason text in that order. The reason is plain text: line breaks are kept, a reason typed in Hebrew is read right to left inside the English screen and the other way round (`dir=auto`), and nothing the staff member typed is treated as markup. A ticket the resident cancelled, and every ticket that is not cancelled, shows **no** block and no empty heading.
 
 ### P6c. Cancel dialog (ticket detail)
 
@@ -373,10 +393,10 @@ Common: A, B, C5, D3, E, F6, G, H.
 Common: A, B, C, E, F, G, H.
 
 - [ ] Opens **without signing in** (try in a private window) in both languages.
-- [ ] `h1` "Accessibility statement" / "הצהרת נגישות". Section headings follow in order: standard and conformance level, what the portal provides, known limitations, accessibility requests.
+- [ ] `h1` "Accessibility statement" / "הצהרת נגישות". Section headings follow in order: standard and conformance level, what the portal provides, known limitations. There is no "accessibility requests" section.
 - [ ] The text names **IS 5568 at level AA** (תקן ישראלי 5568, רמת AA).
 - [ ] The known limitations are listed.
-- [ ] A **phone number or email address** for accessibility requests is shown (this comes from `SERVICE_ACCESSIBILITY_CONTACT`, see section 1.1). It must not say "contact details have not been set yet".
+- [ ] **No accessibility contact** (phone number or email address) is shown on the statement, and the footer of every portal screen shows only the statement link, with no "Accessibility requests" / "פניות בנושא נגישות" line. This is a user decision (task 30.19); see note N4 in section 10.
 - [ ] The **date of the last update** is shown (format DD/MM/YYYY) and is correct for this release. See note N3 in section 10.
 - [ ] The link to the statement is in the footer of every portal screen: sign-in, change-password, list, form, confirmation, detail, not found. Check each one.
 
@@ -402,6 +422,7 @@ Management screens are used by staff on a desktop and do not have a mobile scree
 - [ ] While figures load, "Loading…" is announced. A failed load reads "Could not load the figures." at once.
 - [ ] **Polling.** Leave the page for 30 seconds: the figures refresh with no change to focus or scroll (D7). With the tab in the background nothing is requested (check in developer tools, Network). On returning to the tab the figures refresh at once. If the refresh fails, the old figures stay and "These figures are not current" is shown.
 - [ ] Each "Show tickets" link goes to the ticket list with the matching filter.
+- [ ] **Back to Hours** (task 30.26, R19.18). Signed in as admin and as operations_admin, the first entry of the sidebar, above "Dashboard" and set apart by a line, is the link "Back to Hours" / "חזרה למערכת השעות", in a list named "Hours system" / "מערכת השעות" inside the "Service ticket navigation" landmark. It is reachable with Tab, its name is read, Enter opens the Hours console dashboard (`/`), and on a phone-sized view it closes the menu drawer like the other entries. Signed in as a technician, the link is absent.
 
 ### M2. Ticket list (`/tickets/list`)
 
@@ -452,6 +473,21 @@ Common: A, C, C5 (for M3p), D8, E, F, H, I. Requirements R29.4, R29.5, R23.12. R
 - [ ] Pressing Enter in the dialog does not submit the Resolve form behind it.
 - [ ] Targets (informative, G7) and 200 % text (F6): the dialog fits, the list scrolls inside it, and "Done" stays reachable.
 
+### M3c. Cancel dialog (ticket detail, staff)
+
+Common: A, C, C5, D8, E, F6, G, H, I. Requirements R13.11 to R13.15, R23.12. Run it as admin or operations_admin, and once as a technician: the technician sees the same button.
+
+- [ ] **Button.** In the "Change status" section a ticket that is Received or In progress shows "Cancel ticket…" / "ביטול קריאה…", read as a button that opens a dialog. A Resolved or Cancelled ticket shows no such button. The button is disabled while another status change is being sent.
+- [ ] **Open.** Activating it opens a dialog; the screen reader announces a dialog titled "Cancel ticket" / "ביטול קריאה" and **focus goes to the reason field**. Content behind the dialog cannot be reached (C5). The ticket number is read left to right inside the sentence.
+- [ ] **Reason field.** "Reason for the cancellation (required)" / "סיבת הביטול (חובה)" is a visible label read on focus, followed by the hint "Up to 1000 characters. The resident sees this text." and the counter. The field refuses typing beyond 1000 characters. The required marking is text (I3).
+- [ ] **Required reason.** Activate "Cancel the ticket" / "ביטול הקריאה" with the field empty or with only spaces. Nothing is sent and the ticket stays as it was. The field error "Enter the reason for the cancellation (up to 1000 characters)." / "הזינו את סיבת הביטול (עד 1000 תווים)." shows next to the field, is read when the field has focus, and **focus moves to the field**. The typed text is still there.
+- [ ] **Back and Escape.** "Back" / "חזרה" and Escape close the dialog, send nothing and change nothing. Focus returns to the "Cancel ticket…" button.
+- [ ] **One request.** Double activation of the confirm button (also Enter in the button) sends **one** request. While it is pending the button reads "Cancelling…" / "מבטל…", the field and both buttons are disabled, Escape does nothing, and focus sits on the dialog and is not lost to the page behind.
+- [ ] **Success.** The dialog closes, the status shows as "Cancelled" / "בוטלה" as text, **focus moves to the "Change status" heading** (the button that opened the dialog is gone), and "Ticket <n> was cancelled." / "קריאה <n> בוטלה." is read (live region). The treatment history ends with an entry that shows the reason and the label "Cancelled by <username>" / "בוטלה על ידי <username>".
+- [ ] **Ticket changed meanwhile.** With the same ticket open in a second window, resolve or cancel it there, then confirm the cancel in the first window. The dialog closes, the message "The action "Cancel ticket" on ticket <n> failed." and "The ticket status changed in the meantime. The current status is shown." is read at once (alert), and the page shows the current status.
+- [ ] **Other failures** (sign in again in another tab so the token is refused, or go offline). The dialog stays open with the typed reason, "The ticket could not be cancelled." is read at once (alert) and focus moves to that message.
+- [ ] Target size (G), contrast of the danger button and the error text (H), and 200 % text (F6): the dialog scrolls inside itself and both buttons stay reachable.
+
 ### M4. Customers (`/tickets/customers`)
 
 - [ ] `h1` "Customers" / "דיירים". "New customer" button, search field "Search by name or phone" (inside a search landmark), the "Show" filter (all, active only, inactive only) and the table with headers.
@@ -472,7 +508,7 @@ Common: A, C, C5 (for M3p), D8, E, F, H, I. Requirements R29.4, R29.5, R23.12. R
 
 ### M6. Categories, field labels, form options (`/tickets/settings/...`)
 
-- [ ] Navigation: under "System settings" / "הגדרות המערכת" the entries "Issue categories", "Field labels", "Form options", "Settlements", "Replaceable parts" and "Branding" are present for admin and operations_admin only, and absent for a technician. The three newer pages are checked in M9 to M11.
+- [ ] Navigation: under "System settings" / "הגדרות המערכת" the entries "Issue categories", "Field labels", "Form options", "Settlements", "Replaceable parts", "Branding" and "Notifications" are present for admin and operations_admin only, and absent for a technician. The four newer pages are checked in M9 to M12.
 - [ ] **Categories** (`/tickets/settings/categories`): table of categories with Hebrew name, English name and state (Active / Inactive) as text. "Add category" opens a dialog (C5) with labeled fields "Name in Hebrew", "Name in English" and the hint "1 to 60 characters". Deactivate, reactivate and delete buttons are read with the category name. The delete dialog names the category. The result text ("The category was saved.", "The category was deactivated, not deleted, because tickets use it.", and so on) is read as a status message. Try to deactivate the last active category: the error "The last active category cannot be deactivated or deleted…" is read at once.
 - [ ] **Field labels** (`/tickets/settings/labels`): each field has a label and the two inputs "Label in Hebrew" / "Label in English" with the hint "1 to 60 characters". Saving reads "The labels were saved.". An invalid value shows an error linked to its field.
 - [ ] **Form options** (`/tickets/settings/options`): the two checkboxes ("The issue description is required", "Allow a photo on a ticket") have labels and can be toggled with Space. The help text is read. Saving reads "The settings were saved.". After you change "The issue description is required", open the portal form (P4) and check that "(required)" appears or disappears on the Description label.
@@ -536,6 +572,20 @@ Common: A, C, D8, E, F, G (informative), H, I. Requirements R28.1, R28.2.
 - [ ] "Remove the logo" / "הסרת הלוגו" and "Remove the name" / "הסרת השם" are buttons with clear names. After pressing one, the text "The logo will be removed when you save." / "הלוגו יוסר בעת השמירה." (or the name equivalent) is shown and read, and "Keep the current logo" / "השארת הלוגו הנוכחי" undoes it.
 - [ ] Saving with no change reads "There are no changes to save." Saving reads "The branding was saved." / "הלוגו והשם נשמרו." as a status message. After saving, open P4b to confirm the header.
 
+### M12. Notifications (`/tickets/settings/notifications`)
+
+Common: A, C, D8, E, F, G (informative), H, I. Requirement R32.9.
+
+- [ ] Entry "Notifications" / "התראות במייל" under "System settings", for admin and operations_admin only. A technician sees no entry and the "not available" screen at the address.
+- [ ] `h1` "Notifications" / "התראות במייל". The page loads with the stored addresses in the first inputs and the stored mode chosen. "Loading…" is read while it loads, and a load error is read with a retry button.
+- [ ] **Address group.** The three inputs are inside a group named "E-mail addresses" / "כתובות דוא״ל" (the screen reader reads the group name and its hint "Up to 3 addresses…" when focus enters it). Each input has a visible label read on focus: "E-mail address 1" to "E-mail address 3" / "כתובת דוא״ל 1" to "3". Each is announced as an e-mail edit field. The text is typed left to right in the Hebrew screen too, and an address is read letter by letter, not reordered (E).
+- [ ] The inputs do not offer saved browser addresses (autocomplete off), a phone keyboard shows the e-mail layout, and typing stops at 254 characters.
+- [ ] **Mode group.** The two options are a radio group named "Send an e-mail for" / "שליחת דוא״ל על", with the options "Every new ticket" / "כל קריאה חדשה" and "Urgent tickets only" / "קריאות דחופות בלבד". The arrow keys move between them, the chosen one is announced as selected, and the choice is not shown by colour alone (I). Each has a target of at least 44 px (G7).
+- [ ] The help line "Nothing is sent while no address is entered. The residents' phone numbers and names are never included in the e-mail." is read after the controls, and again as the description of the Save button.
+- [ ] **Saving.** One press sends one request: the button is disabled and reads "Saving…" / "שומר…" and a second press does nothing. Saving reads "The notification settings were saved." / "הגדרות ההתראות נשמרו." as a status message. An address typed in capitals or with spaces comes back trimmed and in lower case, and a repeated address shows once. Clearing all three inputs and saving is accepted (the e-mail is off).
+- [ ] **Errors.** Enter `not-an-address` and save: the message "Error: Enter a valid e-mail address, for example name@example.com." appears once under the group, is read at once, the filled inputs are announced as invalid and are described by the message, and focus moves to the first of them. Enter 4 different addresses: "Error: Enter at most 3 e-mail addresses." in the same way. The typed text stays. Typing in an input removes the message. The message is not shown by colour alone (I), and a refusal of the whole form (server down) is read as an alert.
+- [ ] 200 % text size (F): the three inputs and the radio options stay readable and nothing overlaps or is cut; the form is one column at 320 px.
+
 ---
 
 ## 6. Management and portal: shared checks to repeat on every screen above
@@ -589,7 +639,9 @@ For quick reference, the matrix below shows which common procedures apply to whi
 | R23.15 30 s reload keeps focus, scroll, input; announce only changed status | D6, D7, P3, M1 |
 | R28.3, R28.4, R28.7 branding header: logo alt text equals the company name, nothing rendered when unset, name as plain text | P4b, M11 |
 | R28.1, R28.2 Branding screen and logo upload | M11 |
+| R32.9 Notifications screen (addresses, mode, errors at the group) | M12 |
 | R29.4, R29.5 Resolve form, parts selection dialog, `?resolve=1` from the list | M3r, M3p, M2 |
+| R13.12 to R13.15 staff cancel with a reason, and the resident sees the reason | M3c, P6 |
 | R29.6, R30.1 Replaceable parts and Settlements screens | M9, M10 |
 | R30.8 settlement dialog: focus trap, Escape, focus return, labelled search, match count | P4s, M8 |
 | R31.6 Export to Excel: busy state, status and error messages, file opens in Excel, Hebrew right to left | M5e |
@@ -607,12 +659,12 @@ The automated scan (`npm run test:a11y` from `frontend/`, task 25.2) must pass b
 - **N1. The pass is a manual task for the user.** The agent that wrote this file did not run it. Someone with the assistive technology and real devices has to complete sections 4 to 7 and fill in section 11 before acceptance.
 - **N2. Formal audit.** A formal IS 5568 audit is outside this spec (R23). A pass of this checklist supports the statement on the accessibility page but does not certify conformance.
 - **N3. Last-updated date.** The accessibility statement shows a fixed date from the locale file (`a11y.statement.lastUpdatedDate`, the same text in both languages, currently `22/11/2026`). On the day of acceptance confirm that this date is the true date of the last change to the statement. If it is not, correct it in both `service.json` locale files and re-test P7.
-- **N4. Contact details.** The contact on the statement comes from the setting `SERVICE_ACCESSIBILITY_CONTACT`. The business owner must supply it before release (R23.10).
+- **N4. Contact details.** By user decision (task 30.19) the portal shows no accessibility contact, neither on the statement nor in the footer, although the Israeli accessibility regulations expect contact details in the statement. The setting `SERVICE_ACCESSIBILITY_CONTACT` stays (the flag-on deploy pre-flight still requires it) and `/api/features` still returns it, but nothing displays it (R23.10).
 - **N5. Hebrew voice.** If a Hebrew speech voice is not available on the test device, Hebrew screen reader results are only partial. Note it in section 11.
 - **N6. Management screens.** Management has no target size or mobile screen reader requirement in R23. Items G7 and the Management part of B are informative.
 - **N7. Browsers.** Items marked [all browsers] (F) and the visual checks (G, H) can differ between browsers. Record the browser for each line.
 - **N8. When a step cannot be done.** If a step cannot be done (for example no ticket can be created because no category is active), fix the precondition and repeat. Do not mark it passed.
-- **N9. Round-two screens (change requests 28 to 31).** P4s, P4b, M3r, M3p, M5e and M8 to M11 were added with the settlement list, the branding, the Resolve form and the Excel export. They need the round-two data of section 1.1 and Excel (or LibreOffice) for M5e. The export file contains customer names and phone numbers: delete the downloaded test file when the pass is finished.
+- **N9. Round-two screens (change requests 28 to 31).** P4s, P4b, M3r, M3p, M5e and M8 to M12 were added with the settlement list, the branding, the Resolve form and the Excel export. They need the round-two data of section 1.1 and Excel (or LibreOffice) for M5e. The export file contains customer names and phone numbers: delete the downloaded test file when the pass is finished.
 
 ---
 
@@ -695,6 +747,8 @@ Write **P** (pass), **F** (fail) or **N/A** with a reason in the notes column. P
 | M3r Resolve form | en | | n/a | | | | | n/a | | | | |
 | M3p Parts dialog | he | | n/a | | | | | n/a | | | | |
 | M3p Parts dialog | en | | n/a | | | | | n/a | | | | |
+| M3c Cancel dialog (staff) | he | | n/a | | | | | n/a | | | | |
+| M3c Cancel dialog (staff) | en | | n/a | | | | | n/a | | | | |
 | M5e Reports filters and export | he | | n/a | | | | | n/a | | | | |
 | M5e Reports filters and export | en | | n/a | | | | | n/a | | | | |
 | M8 Staff new ticket | he | | n/a | | | | | n/a | | | | |
@@ -705,6 +759,8 @@ Write **P** (pass), **F** (fail) or **N/A** with a reason in the notes column. P
 | M10 Replaceable parts | en | | n/a | | | | | n/a | | | | |
 | M11 Branding | he | | n/a | | | | | n/a | | | | |
 | M11 Branding | en | | n/a | | | | | n/a | | | | |
+| M12 Notifications | he | | n/a | | | | | n/a | | | | |
+| M12 Notifications | en | | n/a | | | | | n/a | | | | |
 
 ### 11.3 Cross-screen checks
 

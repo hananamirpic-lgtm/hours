@@ -714,16 +714,28 @@ describe('portal shell', () => {
     expect(html).toContain(`<h1 tabindex="-1" class="portal-page-heading">${heService.a11y.statement.title}</h1>`);
   });
 
-  it('renders in English too, with the contact from the feature answer isolated left-to-right', () => {
+  it('renders in English too', () => {
     const html = renderApp({ path: '/accessibility', language: 'en' });
     expect(html).toContain(enService.a11y.skipToContent);
     expect(html).toContain(enService.portal.footer.accessibilityLink);
-    expect(html).toContain(`Accessibility requests: ${isolateLtr('03-5551234')}`);
   });
 
-  it('shows no contact line when the feature answer has no contact', () => {
-    expect(renderApp({ path: '/accessibility', contact: null })).not.toContain('Accessibility requests');
-    expect(renderApp({ path: '/accessibility', contact: null })).not.toContain(heService.portal.footer.accessibilityContact.split('{{')[0] as string);
+  it('shows the accessibility contact on no portal screen, in either language, even when the feature answer has one (task 30.19)', () => {
+    expect(heService.portal.footer).not.toHaveProperty('accessibilityContact');
+    expect(enService.portal.footer).not.toHaveProperty('accessibilityContact');
+    const paths = ['/', '/accessibility', '/new', '/new/done', '/tickets/10001', '/no-such-screen'];
+    for (const language of ['he', 'en'] as const) {
+      for (const contact of ['03-5551234', null]) {
+        for (const path of paths) {
+          for (const html of [renderApp({ path, language, contact }), renderWithToken({ path, language, contact, profile: PROFILE })]) {
+            expect(html).not.toContain('03-5551234');
+            expect(html).not.toContain('Accessibility requests');
+            expect(html).not.toContain('פניות בנושא נגישות');
+            expect(html).toContain(language === 'he' ? heService.portal.footer.accessibilityLink : enService.portal.footer.accessibilityLink);
+          }
+        }
+      }
+    }
   });
 
   it('shows no link or control to a Hours console screen', () => {

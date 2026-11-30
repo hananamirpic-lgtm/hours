@@ -2,10 +2,9 @@
 //
 // It sits behind `FlagGate` only, outside the session gate (see `PortalApp.tsx`), so it opens without a
 // Customer_Token. It states the IS 5568 level AA target, what the portal provides, the known
-// limitations, the contact for accessibility requests (from `/api/features`, through
-// `useAccessibilityContact`) and the date of its last update (from the locale file). Headings: one
-// `<h1>`, then one `<h2>` per section. It links to no Hours console screen.
-import { useAccessibilityContact } from '../../api/features';
+// limitations and the date of its last update (from the locale file). It shows no accessibility
+// contact (task 30.19). Headings: one `<h1>`, then one `<h2>` per section. It links to no Hours
+// console screen.
 import { PageHeading } from '../PageHeading';
 import { usePortalTranslation } from '../portalI18n';
 import { isolateLtr } from '../PortalShell';
@@ -22,7 +21,6 @@ const LIMITATION_KEYS = ['a11y.statement.limitation1', 'a11y.statement.limitatio
 
 export function AccessibilityStatementScreen() {
   const { t } = usePortalTranslation();
-  const contact = useAccessibilityContact();
 
   return (
     <div className="a11y-statement">
@@ -50,15 +48,6 @@ export function AccessibilityStatementScreen() {
             <li key={key}>{t(key)}</li>
           ))}
         </ul>
-      </section>
-
-      <section aria-labelledby="a11y-contact-title">
-        <h2 id="a11y-contact-title">{t('a11y.statement.contactTitle')}</h2>
-        <p>
-          {contact === null
-            ? t('a11y.statement.contactMissing')
-            : t('a11y.statement.contact', { contact: isolateLtr(contact) })}
-        </p>
       </section>
 
       <p className="a11y-statement__updated">

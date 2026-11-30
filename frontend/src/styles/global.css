@@ -316,6 +316,13 @@ h1 {
   color: var(--color-primary-text);
 }
 
+/* The link back to the Hours console in the ticket management sidebar, set apart from the ticket entries. */
+.nav-back {
+  padding-block-end: var(--space);
+  margin-block-end: var(--space);
+  border-block-end: 1px solid var(--color-border);
+}
+
 .shell__main {
   flex: 1;
   display: flex;

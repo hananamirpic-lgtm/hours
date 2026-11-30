@@ -876,10 +876,40 @@ def _explicit_fixtures() -> dict[Key, list[Call]]:
         "/tickets",
         Call("own tickets", 200, lambda w: as_customer(w, w.cust, "/tickets", params={"page": "1"})),
         Call(
+            "own tickets, every filter (task 30.21)",
+            200,
+            lambda w: as_customer(
+                w,
+                w.cust,
+                "/tickets",
+                params={
+                    "status": "received,in_progress",
+                    "category_id": str(uuid.uuid4()),
+                    "apartment": "1",
+                    "date_from": "2025-01-01",
+                    "date_to": "2099-12-31",
+                },
+            ),
+        ),
+        Call(
             "invalid page",
             422,
             lambda w: as_customer(w, w.cust, "/tickets", params={"page": "0"}),
             "invalid_page",
+        ),
+        Call(
+            "invalid status filter",
+            422,
+            lambda w: as_customer(w, w.cust, "/tickets", params={"status": "pending"}),
+            "invalid_filter",
+        ),
+        Call(
+            "invalid date range",
+            422,
+            lambda w: as_customer(
+                w, w.cust, "/tickets", params={"date_from": "2025-03-10", "date_to": "2025-03-09"}
+            ),
+            "invalid_date_range",
         ),
         Call("a password change is owed", 403, lambda w: as_customer(w, w.owing, "/tickets"), owed),
     )
@@ -1164,9 +1194,31 @@ def _explicit_fixtures() -> dict[Key, list[Call]]:
             "ticket_status_changed",
         ),
         Call(
-            "staff may not cancel",
-            409,
+            "staff cancels with a reason",
+            200,
+            lambda w: on_ticket(
+                w,
+                w.tech,
+                "/status",
+                json=status_body("received", "cancelled", cancellation={"reason": "Duplicate request"}),
+            ),
+        ),
+        Call(
+            "staff cancel without a reason",
+            422,
             lambda w: on_ticket(w, w.admin, "/status", json=status_body("received", "cancelled")),
+            "invalid_history_text",
+        ),
+        Call(
+            "staff may not cancel a resolved ticket",
+            409,
+            lambda w: on_ticket(
+                w,
+                w.admin,
+                "/status",
+                status="closed",
+                json=status_body("closed", "cancelled", cancellation={"reason": "Too late"}),
+            ),
             "invalid_transition",
         ),
         Call(
@@ -1557,6 +1609,27 @@ def _explicit_fixtures() -> dict[Key, list[Call]]:
             "options must be booleans",
             422,
             lambda w: as_staff(w, w.ops, "/staff/settings", json={**options, "description_required": "yes"}),
+        ),
+    )
+    add(
+        "GET",
+        "/staff/notification-settings",
+        Call("reads", 200, lambda w: as_staff(w, w.admin, "/staff/notification-settings")),
+    )
+    notification = {"notify_emails": ["Staff@Example.com"], "notify_mode": "urgent"}
+    add(
+        "PUT",
+        "/staff/notification-settings",
+        Call(
+            "sets", 200, lambda w: as_staff(w, w.ops, "/staff/notification-settings", json=notification)
+        ),
+        Call(
+            "a bad address",
+            422,
+            lambda w: as_staff(
+                w, w.ops, "/staff/notification-settings", json={**notification, "notify_emails": ["x"]}
+            ),
+            "invalid_notify_email",
         ),
     )
     add(

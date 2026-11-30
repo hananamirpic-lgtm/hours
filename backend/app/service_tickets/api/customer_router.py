@@ -49,13 +49,14 @@ message or a response.
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from http import HTTPStatus
 from typing import Annotated, Any
 
 import anyio
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict
 from python_multipart.exceptions import FormParserError
 from sqlalchemy import select, update
@@ -64,6 +65,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import FormData, UploadFile
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.service_tickets import notify
 from app.service_tickets.api import limits
 from app.service_tickets.api.deps import (
     CustomerPrincipal,
@@ -79,7 +81,9 @@ from app.service_tickets.api.limits import ClockDep
 from app.service_tickets.api.route import CODE_INVALID_REQUEST, ServiceRoute
 from app.service_tickets.error_codes import (
     CODE_INVALID_CREDENTIALS,
+    CODE_INVALID_DATE_RANGE,
     CODE_INVALID_EXPECTED_STATUS,
+    CODE_INVALID_FILTER,
     CODE_INVALID_PAGE,
     CODE_INVALID_PASSWORD_FORMAT,
     CODE_INVALID_PHONE,
@@ -96,7 +100,15 @@ from app.service_tickets.error_codes import (
     CODE_TOO_MANY_PHOTOS,
     CODE_UNKNOWN_FIELD,
 )
-from app.service_tickets.grammars import GrammarError, parse_page, parse_ticket_number_path
+from app.service_tickets.grammars import (
+    GrammarError,
+    InvalidFilter,
+    parse_date_range,
+    parse_page,
+    parse_status_filter,
+    parse_ticket_number_path,
+    parse_uuid_filter,
+)
 from app.service_tickets.models import Category, Customer, Locality
 from app.service_tickets.photo import MAX_PHOTO_BYTES, PhotoError, ProcessedPhoto
 from app.service_tickets.photo_store import (
@@ -130,6 +142,7 @@ from app.service_tickets.services.numbering import (
     allocate_ticket_number,
 )
 from app.service_tickets.services.tickets import (
+    APARTMENT_MAX_LENGTH,
     FIELD_PHOTO,
     CleanSubmission,
     SubmissionValidationError,
@@ -149,6 +162,9 @@ _ERROR_STATUS: dict[str, HTTPStatus] = {
     CODE_INVALID_TOKEN: HTTPStatus.UNAUTHORIZED,
     # Tickets (task 13.3).
     CODE_INVALID_PAGE: HTTPStatus.UNPROCESSABLE_ENTITY,
+    # List filters (task 30.21): the same codes as the staff list.
+    CODE_INVALID_DATE_RANGE: HTTPStatus.UNPROCESSABLE_ENTITY,
+    CODE_INVALID_FILTER: HTTPStatus.UNPROCESSABLE_ENTITY,
     CODE_TICKET_NOT_FOUND: HTTPStatus.NOT_FOUND,
     CODE_INVALID_EXPECTED_STATUS: HTTPStatus.UNPROCESSABLE_ENTITY,
     CODE_TICKET_STATUS_CHANGED: HTTPStatus.CONFLICT,
@@ -386,6 +402,7 @@ def _ticket_detail(view: ticket_queries.CustomerTicketDetailView) -> CustomerTic
         description=view.description,
         has_photo=view.has_photo,
         locality=None if view.locality is None else _locality_ref(view.locality),
+        cancellation_reason=view.cancellation_reason,
     )
 
 
@@ -567,12 +584,19 @@ def _store_ticket(
     allocator: Allocator | None,
     store: PhotoStore,
     opened_by_username: str | None = None,
+    on_created: Callable[[notify.NewTicketNotice], None] | None = None,
 ) -> int:
     """Validate, decode the photo, then allocate, store, insert and commit.
 
     Runs in a worker thread: it uses the blocking session, and decoding is CPU bound. Every failure of
     the fields and of the photo is collected into one 422; nothing is allocated or stored until there
     is none.
+
+    `on_created` is the new-ticket e-mail hook (task 30.27, R32). Only the resident's submission passes
+    it; the staff router does not, so a ticket a staff member opens never notifies. The notice is read
+    here, before the commit, into a plain dataclass; `on_created` is called with it only after the commit
+    has returned, and queues the send, so nothing is sent inside the ticket transaction and no ORM object
+    leaves this thread.
     """
     form = config_admin.get_form_config(session)
     active_category_ids = {category.id for category in form.categories}
@@ -592,7 +616,44 @@ def _store_ticket(
     if problems or clean is None:
         session.rollback()
         raise service_error(HTTPStatus.UNPROCESSABLE_ENTITY, fields=problems)
-    return _insert_ticket(session, customer_id, clean, photo, allocator, store, opened_by_username)
+    notice = _draft_notice(session, form, clean) if on_created is not None else None
+    number = _insert_ticket(session, customer_id, clean, photo, allocator, store, opened_by_username)
+    if notice is not None and on_created is not None:
+        on_created(replace(notice, ticket_number=number))
+    return number
+
+
+def _draft_notice(
+    session: Session, form: config_admin.FormConfig, clean: CleanSubmission
+) -> notify.NewTicketNotice | None:
+    """The new-ticket e-mail for this submission without its number, or `None` when nothing is to be sent
+    (no address set, or mode `urgent` for a ticket that is not urgent). Plain values only: no phone number,
+    no customer name, no ORM object."""
+    settings = config_admin.get_notification_settings(session)
+    if not notify.should_notify(settings.emails, settings.mode, clean.urgent):
+        return None
+    category = next((c for c in form.categories if c.id == clean.category_id), None)
+    return notify.NewTicketNotice(
+        ticket_number=0,
+        urgent=clean.urgent,
+        city=clean.city,
+        apartment=clean.apartment,
+        category_he=category.name_he if category is not None else "",
+        category_en=category.name_en if category is not None else "",
+        description=clean.description,
+        recipients=settings.emails,
+    )
+
+
+def get_notice_sender() -> notify.NoticeSender:
+    """The function that sends a new-ticket e-mail. A dependency so that tests can supply a fake transport.
+
+    The default reads the SMTP settings of the application when it runs, on the background thread.
+    """
+    return notify.send_with_app_settings
+
+
+NoticeSenderDep = Annotated[notify.NoticeSender, Depends(get_notice_sender)]
 
 
 @router.post("/tickets", response_model=TicketCreated, status_code=HTTPStatus.CREATED)
@@ -604,8 +665,14 @@ async def submit_ticket(
     store: PhotoStoreDep,
     config: ServiceConfigDep,
     clock: ClockDep,
+    background: BackgroundTasks,
+    sender: NoticeSenderDep,
 ) -> TicketCreated:
     """Open a ticket from a `multipart/form-data` form (R9, R11, R22.2).
+
+    New-ticket e-mail (task 30.27, R32): when the ticket is committed and staff set an address, the send is
+    queued as a background task. It runs after the 201 has been sent, swallows every failure, and cannot
+    change the response.
 
     Submission slot (R22.2). Once the customer is authenticated and past the password gate, and before
     the form is read, one slot of the customer's submission window is reserved (`take_submit_slot`). A full
@@ -644,7 +711,15 @@ async def submit_ticket(
             files = await _read_file_parts(form)
             values = _submission_values(form)
             number = await run_in_threadpool(
-                _store_ticket, session, customer_id, values, files, allocator, store
+                _store_ticket,
+                session,
+                customer_id,
+                values,
+                files,
+                allocator,
+                store,
+                None,
+                lambda notice: background.add_task(sender, notice),
             )
             created = True  # the commit is done: the slot stays taken for the rest of the window
         finally:
@@ -656,21 +731,53 @@ async def submit_ticket(
     return TicketCreated(ticket_number=number)
 
 
+def _apartment_filter(raw: str | None) -> str | None:
+    """The apartment search text: trimmed; absent or blank is no filter. Longer than the apartment
+    field itself (`APARTMENT_MAX_LENGTH`) can match nothing and is `invalid_filter`."""
+    if raw is None:
+        return None
+    text = raw.strip()
+    if not text:
+        return None
+    if len(text) > APARTMENT_MAX_LENGTH:
+        raise InvalidFilter
+    return text
+
+
 @router.get("/tickets", response_model=CustomerTicketPage)
 def list_tickets(
     principal: CustomerPrincipalDep,
     session: ServiceSession,
     page: Annotated[str | None, Query()] = None,
+    status: Annotated[list[str] | None, Query()] = None,
+    category_id: Annotated[str | None, Query()] = None,
+    apartment: Annotated[str | None, Query()] = None,
+    date_from: Annotated[str | None, Query()] = None,
+    date_to: Annotated[str | None, Query()] = None,
 ) -> CustomerTicketPage:
-    """One page (50) of the customer's own tickets, newest first (R12.1, R12.9).
+    """One page (50) of the customer's own tickets, newest first (R12.1, R12.9, R12.12).
 
-    `page` is a raw string parsed by `parse_page`, so every failure is `invalid_page`.
+    Every parameter is a raw string parsed by the same `grammars` functions as the staff list, so the
+    codes match it: `invalid_page`, `invalid_date_range` (`date_from` / `date_to`), `invalid_filter`
+    (`status`, `category_id`, `apartment`). The owner always comes from the token; the filters only
+    narrow the caller's own tickets. An unknown or inactive `category_id` matches nothing.
     """
     try:
         number = parse_page(page)
+        statuses = parse_status_filter(status)
+        start, end = parse_date_range(date_from, date_to)
+        result = ticket_queries.list_customer_tickets(
+            session,
+            principal.customer_id,
+            page=number,
+            statuses=statuses,
+            category_id=parse_uuid_filter(category_id),
+            apartment=_apartment_filter(apartment),
+            date_from=start,
+            date_to=end,
+        )
     except GrammarError as error:
         raise _error(error.code) from error
-    result = ticket_queries.list_customer_tickets(session, principal.customer_id, page=number)
     return CustomerTicketPage(
         items=[_ticket_row(item) for item in result.items],
         page=result.page,

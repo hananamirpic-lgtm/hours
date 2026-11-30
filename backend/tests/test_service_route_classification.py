@@ -138,6 +138,9 @@ ENDPOINT_TABLE: tuple[Endpoint, ...] = (
     E("DELETE", "/staff/categories/{category_id}", CONFIG_STAFF),
     E("GET", "/staff/settings", CONFIG_STAFF),
     E("PUT", "/staff/settings", CONFIG_STAFF),
+    # --- staff: the recipients and the mode of the new-ticket e-mail (task 30.27), configuration staff only
+    E("GET", "/staff/notification-settings", CONFIG_STAFF),
+    E("PUT", "/staff/notification-settings", CONFIG_STAFF),
     E("PUT", "/staff/labels", CONFIG_STAFF),
     # --- staff: the company name and logo (R28.1), configuration staff only, the read included
     E("GET", "/staff/branding", CONFIG_STAFF),

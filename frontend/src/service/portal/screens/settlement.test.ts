@@ -98,6 +98,7 @@ function formProps(language: PortalLanguage, overrides: Partial<TicketFormProps>
     onChange: noop,
     onPhotoChange: noop,
     onSubmit: noop,
+    onSubmitAnother: noop,
     onFocusField: noop,
     ...overrides,
   };
@@ -806,6 +807,15 @@ describe('TicketFormScreen with branding and settlements', () => {
     const me: CustomerProfile = { ...ME, locality: { id: 'l-akko', name_he: 'עכו', name_en: 'Acre' } };
     expect(renderScreen('en', { config, me })).toContain('>Acre</span>');
     expect(renderScreen('he', { config, me })).toContain('>עכו</span>');
+  });
+
+  it('prefills the settlement and the apartment but leaves the phone empty (R9.2)', () => {
+    const me: CustomerProfile = { ...ME, locality: { id: 'l-akko', name_he: 'עכו', name_en: 'Acre' } };
+    const html = renderScreen('en', { config, me });
+    expect(html).toContain('>Acre</span>');
+    expect(tagWithId(html, 'ticket-form-apartment')).toContain('value="12"');
+    expect(tagWithId(html, 'ticket-form-phone')).toContain('value=""');
+    expect(html).not.toContain(ME.phone);
   });
 
   it('preselects nothing when the settlement of the customer is not in the active list', () => {

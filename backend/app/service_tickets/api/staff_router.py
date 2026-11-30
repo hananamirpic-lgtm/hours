@@ -80,6 +80,8 @@ from app.service_tickets.error_codes import (
     CODE_INVALID_LABEL_HE,
     CODE_INVALID_NAME_EN,
     CODE_INVALID_NAME_HE,
+    CODE_INVALID_NOTIFY_EMAIL,
+    CODE_INVALID_NOTIFY_MODE,
     CODE_INVALID_PAGE,
     CODE_INVALID_PART,
     CODE_INVALID_PART_NAME_EN,
@@ -100,6 +102,7 @@ from app.service_tickets.error_codes import (
     CODE_SETTLEMENT_NOT_FOUND,
     CODE_TICKET_NOT_FOUND,
     CODE_TICKET_STATUS_CHANGED,
+    CODE_TOO_MANY_NOTIFY_EMAILS,
     CODE_UNKNOWN_FIELD,
 )
 from app.service_tickets.grammars import (
@@ -111,6 +114,7 @@ from app.service_tickets.grammars import (
     parse_status_filter,
     parse_ticket_number_path,
     parse_ticket_search,
+    parse_uuid_filter,
     parse_uuid_path,
 )
 from app.service_tickets.models import (
@@ -148,6 +152,8 @@ from app.service_tickets.schemas import (
     LocalityRecord,
     LocalityRef,
     LocalityUpdateRequest,
+    NotificationSettingsRequest,
+    NotificationSettingsResponse,
     NumberWarning,
     PartCreateRequest,
     PartDeleteResult,
@@ -173,6 +179,7 @@ from app.service_tickets.services import dashboard as dashboard_service
 from app.service_tickets.services import history as history_service
 from app.service_tickets.services import lifecycle, report_export, ticket_queries
 from app.service_tickets.services import reports as reports_service
+from app.service_tickets.services.cancellation import Cancellation
 from app.service_tickets.services.config_admin import (
     ConfigError,
     ConfigValidationError,
@@ -184,7 +191,11 @@ from app.service_tickets.services.customers import (
     CustomerView,
 )
 from app.service_tickets.services.history import HistoryValidationError
-from app.service_tickets.services.lifecycle import LifecycleError, UnexpectedResolution
+from app.service_tickets.services.lifecycle import (
+    LifecycleError,
+    UnexpectedCancellation,
+    UnexpectedResolution,
+)
 from app.service_tickets.services.numbering import Allocator
 from app.service_tickets.services.report_export import ExportTooLarge
 from app.service_tickets.services.reports import ReportTicketRow as ReportRowView
@@ -260,6 +271,10 @@ _ERROR_STATUS: dict[str, HTTPStatus] = {
     CODE_INVALID_PART_NAME_EN: HTTPStatus.UNPROCESSABLE_ENTITY,
     CODE_INVALID_LABEL_HE: HTTPStatus.UNPROCESSABLE_ENTITY,
     CODE_INVALID_LABEL_EN: HTTPStatus.UNPROCESSABLE_ENTITY,
+    # new-ticket e-mail settings (task 30.27, R32)
+    CODE_INVALID_NOTIFY_EMAIL: HTTPStatus.UNPROCESSABLE_ENTITY,
+    CODE_TOO_MANY_NOTIFY_EMAILS: HTTPStatus.UNPROCESSABLE_ENTITY,
+    CODE_INVALID_NOTIFY_MODE: HTTPStatus.UNPROCESSABLE_ENTITY,
     CODE_UNKNOWN_FIELD: HTTPStatus.UNPROCESSABLE_ENTITY,
 }
 
@@ -282,6 +297,8 @@ def _http_error(error: Exception) -> Exception:
         fields = {name: code for name in error.fields}  # the clashing languages
     elif isinstance(error, UnexpectedResolution):
         fields = {"resolution": code}
+    elif isinstance(error, UnexpectedCancellation):
+        fields = {"cancellation": code}
     return service_error(status, code, fields=fields)
 
 
@@ -328,24 +345,16 @@ def _flag(raw: str | None) -> bool:
 
 
 def _category_filter(raw: str | None) -> uuid.UUID | None:
-    """The category filter: absent or blank is no filter; text that is not a UUID is `invalid_filter`."""
-    if raw is None or not raw.strip():
-        return None
-    category_id = parse_uuid_path(raw.strip())
-    if category_id is None:
-        raise InvalidFilter
-    return category_id
+    """The category filter: absent or blank is no filter; text that is not a UUID is `invalid_filter`.
+
+    The customer list (`customer_router.list_tickets`) parses its `category_id` with the same function."""
+    return parse_uuid_filter(raw)
 
 
 def _locality_filter(raw: str | None) -> uuid.UUID | None:
     """The settlement filter (R30.7): absent or blank is no filter; text that is not a UUID is
     `invalid_filter`. An id that names no settlement is `invalid_filter` in the query service."""
-    if raw is None or not raw.strip():
-        return None
-    locality_id = parse_uuid_path(raw.strip())
-    if locality_id is None:
-        raise InvalidFilter
-    return locality_id
+    return parse_uuid_filter(raw)
 
 
 # --- result dataclass -> response model
@@ -605,8 +614,14 @@ def change_ticket_status(
     (`lifecycle.change_status`, R14.6). A change to `closed` carries a `resolution` (history text,
     technician name, replaced parts); the status, the history entry and the parts are stored in this one
     transaction or not at all (R29.1 to R29.3). Any other target refuses a resolution.
+
+    Every staff role may cancel a received or in-progress ticket: the target `cancelled` carries a
+    `cancellation` with a required `reason` (1 to 1000 characters after trimming). The status and the
+    history entry holding the reason (kind `cancellation`, written by the acting user) are stored in this
+    one transaction or not at all (task 30.22, R13, R14). Any other target refuses a cancellation.
     """
     number = _ticket_number_in_path(ticket_number)
+    cancellation = None if body.cancellation is None else Cancellation(reason=body.cancellation.reason)
     resolution = (
         None
         if body.resolution is None
@@ -626,6 +641,7 @@ def change_ticket_status(
             principal,
             body.assigned_technician_name,
             resolution,
+            cancellation,
         )
         detail = _ticket_detail(session, number)
     session.commit()
@@ -1096,6 +1112,45 @@ def update_settings(body: SettingsUpdateRequest, session: ServiceSession) -> Set
             photo_upload_enabled=body.photo_upload_enabled,
         )
         out = _settings_out(row)
+    session.commit()
+    return out
+
+
+def _notification_settings_out(settings: config_service.NotificationSettings) -> NotificationSettingsResponse:
+    return NotificationSettingsResponse(
+        notify_emails=list(settings.emails),
+        notify_mode=settings.mode,  # type: ignore[arg-type]  # `all` or `urgent`, checked by the service
+    )
+
+
+@router.get(
+    "/notification-settings",
+    response_model=NotificationSettingsResponse,
+    dependencies=[Depends(config_staff_principal)],
+)
+def get_notification_settings(session: ServiceSession) -> NotificationSettingsResponse:
+    """The recipients (0 to 3 addresses) and the mode (`all` or `urgent`) of the new-ticket e-mail.
+    Configuration staff only: a technician gets 403 (R32.2)."""
+    with _domain_errors(session):
+        return _notification_settings_out(config_service.get_notification_settings(session))
+
+
+@router.put(
+    "/notification-settings",
+    response_model=NotificationSettingsResponse,
+    dependencies=[Depends(config_staff_principal)],
+)
+def update_notification_settings(
+    body: NotificationSettingsRequest, session: ServiceSession
+) -> NotificationSettingsResponse:
+    """Replace the recipients and the mode. 422 `invalid_notify_email`, `too_many_notify_emails` or
+    `invalid_notify_mode` under `fields.notify_emails` and `fields.notify_mode`; nothing is stored then
+    (R32.2, R32.3)."""
+    with _domain_errors(session):
+        settings = config_service.update_notification_settings(
+            session, emails=body.notify_emails, mode=body.notify_mode
+        )
+        out = _notification_settings_out(settings)
     session.commit()
     return out
 

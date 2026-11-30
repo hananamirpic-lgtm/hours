@@ -511,6 +511,15 @@ PROBES: tuple[Probe, ...] = (
         200,
         json={"description_required": True, "photo_upload_enabled": True},
     ),
+    # --- configuration staff: the new-ticket e-mail recipients and mode (task 30.27), the read included
+    Probe("GET", "/staff/notification-settings", CONFIG_STAFF, 200),
+    Probe(
+        "PUT",
+        "/staff/notification-settings",
+        CONFIG_STAFF,
+        200,
+        json={"notify_emails": ["staff@example.com"], "notify_mode": "all"},
+    ),
     Probe("PUT", "/staff/labels", CONFIG_STAFF, 200, json={"labels": {"city": {"he": "עיר", "en": "City"}}}),
     # --- configuration staff: the company name and logo (R28.1), the read included
     Probe("GET", "/staff/branding", CONFIG_STAFF, 200),

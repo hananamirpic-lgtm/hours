@@ -1,7 +1,7 @@
 /**
  * The client of the second-round configuration endpoints (task 30.7): the settlement list
  * (`/staff/localities`), the replaceable-parts list (`/staff/parts`) and the branding (`/staff/branding`,
- * `/branding/logo`). It sits beside `staff.ts` and reuses its error class and error-body reading, so every
+ * `/branding/logo`), and the new-ticket e-mail settings (task 30.28, `/staff/notification-settings`). It sits beside `staff.ts` and reuses its error class and error-body reading, so every
  * failure is a `StaffApiError { code, fields }` exactly as for the issue categories.
  *
  * It sits on the existing `apiFetch`, so the staff access token, the base URL and the refresh behaviour are
@@ -16,6 +16,7 @@ import type {
   NamedItemBody,
   NamedItemDeleteResult,
   NamedListKind,
+  NotificationSettings,
   StaffBranding,
   StaffNamedItem,
 } from './staffListsTypes';
@@ -28,6 +29,7 @@ export const staffListKeys = {
   parts: ['service-staff', 'parts'] as const,
   branding: ['service-staff', 'branding'] as const,
   brandingLogo: ['service-staff', 'branding', 'logo'] as const,
+  notifications: ['service-staff', 'notification-settings'] as const,
 };
 
 /** The query key of a named list. */
@@ -165,4 +167,23 @@ export async function fetchBrandingLogo(signal?: AbortSignal): Promise<Blob | nu
   }
   if (!blob.type.startsWith('image/')) throw new StaffApiError(GENERIC_CODE);
   return blob;
+}
+
+// --- new-ticket e-mail settings (R32.2, R32.3) ------------------------------------------------------
+
+/**
+ * `GET /staff/notification-settings`: the recipient addresses and the mode. With nothing stored the answer is
+ * `{ notify_emails: [], notify_mode: 'all' }`. Configuration staff only.
+ */
+export function getNotificationSettings(signal?: AbortSignal): Promise<NotificationSettings> {
+  return listJson<NotificationSettings>('/notification-settings', signal ? { signal } : {});
+}
+
+/**
+ * `PUT /staff/notification-settings`: replaces both values (both are required). The server trims, lower-cases
+ * and de-duplicates the addresses and answers with what it stored. A 422 carries `fields` keyed `notify_emails`
+ * (`invalid_notify_email`, `too_many_notify_emails`) and `notify_mode` (`invalid_notify_mode`).
+ */
+export function updateNotificationSettings(body: NotificationSettings): Promise<NotificationSettings> {
+  return listJson<NotificationSettings>('/notification-settings', { method: 'PUT', json: body });
 }

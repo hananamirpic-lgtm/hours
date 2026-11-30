@@ -43,9 +43,14 @@ export interface StaffTicketRow {
   readonly locality?: StaffLocalityRef | null;
 }
 
+/** The two kinds of history entry: a technician's note, and the reason of a staff cancel (R13.11). */
+export type HistoryEntryKind = 'note' | 'cancellation';
+
 /** `HistoryEntryOut`: one treatment-history entry. `edited_at` is null until the entry is edited. */
 export interface StaffHistoryEntry {
   readonly id: string;
+  /** Absent in older answers and fixtures: such an entry is a note. */
+  readonly kind?: HistoryEntryKind;
   readonly entry_text: string;
   readonly technician_name: string;
   readonly created_at: string;
@@ -168,6 +173,14 @@ export interface StatusChangeBody {
   readonly assigned_technician_name?: string;
   /** Required for the target `closed` (422 `resolution_required` without it), refused for any other target. */
   readonly resolution?: ResolutionBody;
+  /** Required for the target `cancelled` (422 `invalid_history_text` on `reason` without it), refused for any other target. */
+  readonly cancellation?: CancellationBody;
+}
+
+/** The `cancellation` of a staff status change to cancelled (R13.11): why the ticket is cancelled. */
+export interface CancellationBody {
+  /** 1 to 1000 characters after trimming. */
+  readonly reason: string;
 }
 
 /** The `resolution` of a status change to closed (R29.1): the service history and the replaced parts. */

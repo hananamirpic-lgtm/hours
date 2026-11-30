@@ -31,6 +31,34 @@
   gap: 0.5rem;
 }
 
+/* --- search and status filters (task 30.23) --- */
+.portal-filters {
+  margin-block-end: 1.5rem;
+  padding: 1rem;
+  border: 1px solid var(--portal-border);
+  border-radius: 0.5rem;
+  background: var(--portal-surface);
+}
+
+/* Fields wrap onto their own lines on a narrow screen and at large text; the grid mirrors in RTL. */
+.portal-filter-group {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: 0 1rem;
+}
+
+.portal-filter-error {
+  grid-column: 1 / -1;
+  margin-block: 0 1rem;
+}
+
+.portal-filter-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
+
 /* --- table --- */
 .portal-ticket-table th[scope='row'] {
   font-weight: 600;

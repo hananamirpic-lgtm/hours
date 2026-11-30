@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import enService from '../../../i18n/locales/en/service.json';
 import heService from '../../../i18n/locales/he/service.json';
 import { PortalApiError } from '../../api/portalFetch';
-import { isTicketPage, ticketKeys } from '../../api/tickets';
+import { isTicketPage, ticketKeys, ticketListQueryString } from '../../api/tickets';
 import type { TicketPage, TicketRow } from '../../api/ticketTypes';
 import type { TicketStatus } from '../../types';
 import { createPortalI18n, type PortalLanguage } from '../portalI18n';
@@ -17,6 +17,8 @@ import { TicketListScreen, TicketListView, type TicketListViewProps } from './Ti
 import {
   ANNOUNCEMENT_GAP_MS,
   APARTMENT_LABEL_KEY,
+  APARTMENT_MAX_LENGTH,
+  EMPTY_FILTERS,
   EMPTY_VALUE,
   PAGE_SIZE,
   POLL_INTERVAL_MS,
@@ -24,7 +26,14 @@ import {
   announcementTexts,
   apartmentText,
   categoryName,
+  categoryOptions,
+  filterErrorCode,
+  filterErrorField,
+  filterQuery,
+  filtersFromParams,
   formatCreatedDate,
+  hasActiveFilters,
+  listQuery,
   listViewState,
   pageSearch,
   paginationState,
@@ -32,12 +41,17 @@ import {
   pastTheEndPage,
   pollAnnouncements,
   pollInterval,
+  resultAnnouncement,
+  sameFilters,
   scheduleAnnouncements,
   shouldFallBackToFirstPage,
   statusTextKey,
   ticketPath,
+  trimFilters,
   urgentMarkerKey,
+  STATUS_OPTIONS,
   type StatusSnapshot,
+  type TicketFilters,
 } from './ticketListModel';
 
 const STATUSES: TicketStatus[] = ['received', 'in_progress', 'closed', 'cancelled'];
@@ -293,7 +307,8 @@ describe('isTicketPage', () => {
   });
 
   it('keeps its query keys under the portal root', () => {
-    expect(ticketKeys.list(2)).toEqual(['portal', 'tickets', 'list', 2]);
+    expect(ticketKeys.list(2)).toEqual(['portal', 'tickets', 'list', 2, {}]);
+    expect(ticketKeys.list(2, { status: 'closed' })).toEqual(['portal', 'tickets', 'list', 2, { status: 'closed' }]);
     expect(ticketKeys.list(2).slice(0, 3)).toEqual([...ticketKeys.lists]);
   });
 });
@@ -402,11 +417,19 @@ const NOOP = (): void => undefined;
 
 function viewProps(overrides: Partial<TicketListViewProps> & { data?: TicketPage; isError?: boolean; pageNumber?: number }): TicketListViewProps {
   const data = overrides.data;
-  const state = overrides.state ?? listViewState({ data, isError: overrides.isError ?? false });
+  const state =
+    overrides.state ?? listViewState({ data, isError: overrides.isError ?? false, filterError: (overrides.filterError ?? null) !== null });
   return {
     state,
     pagination: overrides.pagination ?? paginationState(overrides.pageNumber ?? 1, data?.total ?? 0),
     fallbackPage: overrides.fallbackPage ?? null,
+    filters: overrides.filters ?? EMPTY_FILTERS,
+    draft: overrides.draft ?? overrides.filters ?? EMPTY_FILTERS,
+    onDraftChange: NOOP,
+    onSearch: NOOP,
+    onClear: NOOP,
+    categories: overrides.categories ?? [],
+    filterError: overrides.filterError ?? null,
     onRetry: NOOP,
     onRefresh: NOOP,
     headingRef: null,
@@ -629,5 +652,376 @@ describe('TicketListScreen markup (container with a filled cache)', () => {
     );
     expect(html).toContain(heService.portal.loading);
     expect(html).toContain('dir="rtl"');
+  });
+});
+
+// --- search and status filters (task 30.23, R12.12) ------------------------------------------------
+
+function filters(overrides: Partial<TicketFilters> = {}): TicketFilters {
+  return { ...EMPTY_FILTERS, ...overrides };
+}
+
+describe('filtersFromParams', () => {
+  const parse = (search: string) => filtersFromParams(new URLSearchParams(search));
+
+  it('reads no filter from an address without filter parameters', () => {
+    expect(parse('')).toEqual(EMPTY_FILTERS);
+    expect(parse('?page=3')).toEqual(EMPTY_FILTERS);
+  });
+
+  it('reads every filter from the names the server uses', () => {
+    expect(parse('?status=closed&category_id=abc&apartment=12&date_from=2024-03-01&date_to=2024-03-31&page=2')).toEqual({
+      status: 'closed',
+      categoryId: 'abc',
+      apartment: '12',
+      dateFrom: '2024-03-01',
+      dateTo: '2024-03-31',
+    });
+  });
+
+  it('trims the text values', () => {
+    expect(parse('?apartment=%20%204%D7%91%20&category_id=%20x%20')).toMatchObject({ apartment: '4ב', categoryId: 'x' });
+    expect(parse('?apartment=%20%20')).toEqual(EMPTY_FILTERS);
+  });
+
+  it('ignores a date that is not a real YYYY-MM-DD date and a status that is not one of the four', () => {
+    expect(parse('?date_from=2024-02-30&date_to=03/05/2024&status=open')).toEqual(EMPTY_FILTERS);
+    expect(parse('?date_from=2024-2-3')).toEqual(EMPTY_FILTERS);
+    expect(parse('?date_from=2024-02-29').dateFrom).toBe('2024-02-29');
+    expect(parse('?date_from=2023-02-29').dateFrom).toBe('');
+  });
+
+  it('uses the first known status of a repeated or comma-separated parameter', () => {
+    expect(parse('?status=x&status=in_progress&status=closed').status).toBe('in_progress');
+    expect(parse('?status=bogus,cancelled,received').status).toBe('cancelled');
+  });
+
+  it('leaves a start date after the end date for the server to reject', () => {
+    expect(parse('?date_from=2024-05-01&date_to=2024-04-01')).toMatchObject({ dateFrom: '2024-05-01', dateTo: '2024-04-01' });
+  });
+});
+
+describe('pageSearch with filters', () => {
+  it('keeps the plain address for page 1 without filters and the old page links', () => {
+    expect(pageSearch(1, EMPTY_FILTERS)).toBe('');
+    expect(pageSearch(3, EMPTY_FILTERS)).toBe('?page=3');
+  });
+
+  it('writes the filters first and the page last, only above page 1', () => {
+    const f = filters({ status: 'closed', categoryId: 'c1', apartment: '4ב', dateFrom: '2024-03-01', dateTo: '2024-03-31' });
+    expect(pageSearch(1, f)).toBe(
+      '?status=closed&category_id=c1&apartment=4%D7%91&date_from=2024-03-01&date_to=2024-03-31',
+    );
+    expect(pageSearch(2, filters({ status: 'received' }))).toBe('?status=received&page=2');
+  });
+
+  it('round-trips through filtersFromParams and keeps the filters when paging', () => {
+    const f = filters({ status: 'cancelled', apartment: 'a&b=c', dateTo: '2025-01-01' });
+    for (const page of [1, 2, 7]) {
+      const search = pageSearch(page, f);
+      const params = new URLSearchParams(search);
+      expect(filtersFromParams(params)).toEqual(f);
+      expect(parsePageParam(params.get('page')).page).toBe(page);
+    }
+  });
+
+  it('leaves out blank filters and trims the apartment', () => {
+    expect(pageSearch(1, filters({ apartment: '  ', categoryId: ' ' }))).toBe('');
+    expect(pageSearch(1, filters({ apartment: ' 12 ' }))).toBe('?apartment=12');
+  });
+});
+
+describe('filter helpers', () => {
+  it('builds the request filters without blank values, so no filter is the empty object', () => {
+    expect(filterQuery(EMPTY_FILTERS)).toEqual({});
+    expect(filterQuery(filters({ apartment: ' 9 ', status: 'in_progress' }))).toEqual({ apartment: '9', status: 'in_progress' });
+    expect(listQuery(2, filters({ dateFrom: '2024-01-01' }))).toEqual({ page: 2, dateFrom: '2024-01-01' });
+    expect(listQuery(1, EMPTY_FILTERS)).toEqual({ page: 1 });
+  });
+
+  it('trims the typed text and knows when a filter is active', () => {
+    expect(trimFilters(filters({ apartment: ' 5 ', categoryId: ' c ' }))).toEqual(filters({ apartment: '5', categoryId: 'c' }));
+    expect(hasActiveFilters(EMPTY_FILTERS)).toBe(false);
+    expect(hasActiveFilters(filters({ apartment: '   ' }))).toBe(false);
+    for (const active of [{ status: 'closed' }, { categoryId: 'c' }, { apartment: '1' }, { dateFrom: '2024-01-01' }, { dateTo: '2024-01-01' }] as const) {
+      expect(hasActiveFilters(filters(active))).toBe(true);
+    }
+  });
+
+  it('compares filters by the request they send', () => {
+    expect(sameFilters(filters({ apartment: '5' }), filters({ apartment: ' 5 ' }))).toBe(true);
+    expect(sameFilters(EMPTY_FILTERS, filters({ status: 'closed' }))).toBe(false);
+  });
+
+  it('lists the four statuses after All, with the existing status texts', () => {
+    expect(STATUS_OPTIONS.map((option) => option.value)).toEqual(['', 'received', 'in_progress', 'closed', 'cancelled']);
+    expect(STATUS_OPTIONS.slice(1).map((option) => option.textKey)).toEqual([
+      'status.received',
+      'status.in_progress',
+      'status.closed',
+      'status.cancelled',
+    ]);
+    expect(enService.status.closed).toBe('Resolved');
+    expect(heService.status.closed).toBe('טופלה');
+  });
+
+  it('names the categories in the current language', () => {
+    const categories = [{ id: 'a', name_he: 'חשמל', name_en: 'Electric' }];
+    expect(categoryOptions(categories, 'en')).toEqual([{ id: 'a', name: 'Electric' }]);
+    expect(categoryOptions(categories, 'he')).toEqual([{ id: 'a', name: 'חשמל' }]);
+    expect(categoryOptions([], 'en')).toEqual([]);
+  });
+
+  it('allows an apartment of 20 characters', () => {
+    expect(APARTMENT_MAX_LENGTH).toBe(20);
+  });
+});
+
+describe('filter errors and result announcements', () => {
+  it('recognises only a 422 with a filter code', () => {
+    expect(filterErrorCode(new PortalApiError(422, 'invalid_date_range'))).toBe('invalid_date_range');
+    expect(filterErrorCode(new PortalApiError(422, 'invalid_filter'))).toBe('invalid_filter');
+    expect(filterErrorCode(new PortalApiError(422, 'invalid_page'))).toBeNull();
+    expect(filterErrorCode(new PortalApiError(500, 'invalid_filter'))).toBeNull();
+    expect(filterErrorCode(new Error('x'))).toBeNull();
+    expect(filterErrorCode(null)).toBeNull();
+  });
+
+  it('places the date error beside the dates and the filter error beside the other fields', () => {
+    expect(filterErrorField('invalid_date_range')).toBe('dates');
+    expect(filterErrorField('invalid_filter')).toBe('filters');
+  });
+
+  it('says how many tickets matched, or that none did', () => {
+    expect(resultAnnouncement(0)).toEqual({ key: 'portal.list.filters.noMatches' });
+    expect(resultAnnouncement(Number.NaN)).toEqual({ key: 'portal.list.filters.noMatches' });
+    expect(resultAnnouncement(1)).toEqual({ key: 'portal.list.filters.found', count: 1 });
+    expect(resultAnnouncement(120)).toEqual({ key: 'portal.list.filters.found', count: 120 });
+  });
+
+  it.each<[PortalLanguage, number, string]>([
+    ['en', 1, 'Found 1 ticket.'],
+    ['en', 2, 'Found 2 tickets.'],
+    ['en', 7, 'Found 7 tickets.'],
+    ['he', 1, 'נמצאה קריאה אחת.'],
+    ['he', 2, 'נמצאו שתי קריאות.'],
+    ['he', 7, 'נמצאו 7 קריאות.'],
+  ])('writes the count text in %s for %i', (language, count, text) => {
+    expect(createPortalI18n(language).t('portal.list.filters.found', { count })).toBe(text);
+  });
+
+  it('does not call a rejected filter a load failure', () => {
+    expect(listViewState({ data: undefined, isError: true, filterError: true })).toEqual({
+      content: 'none',
+      rows: [],
+      showError: false,
+    });
+    expect(listViewState({ data: undefined, isError: true })).toMatchObject({ showError: true });
+  });
+});
+
+describe('list request', () => {
+  it('sends page 1 alone without filters, as before', () => {
+    expect(ticketListQueryString({ page: 1 })).toBe('?page=1');
+  });
+
+  it('adds the filters under the server names, encoded', () => {
+    expect(
+      ticketListQueryString({
+        page: 2,
+        status: 'closed',
+        categoryId: '0b9f2c3e-1111-4222-8333-444455556666',
+        apartment: '4ב',
+        dateFrom: '2024-03-01',
+        dateTo: '2024-03-31',
+      }),
+    ).toBe(
+      '?page=2&status=closed&category_id=0b9f2c3e-1111-4222-8333-444455556666&apartment=4%D7%91&date_from=2024-03-01&date_to=2024-03-31',
+    );
+  });
+});
+
+describe('filter form markup', () => {
+  const CATEGORIES = [
+    { id: 'cat-1', name: 'Plumbing' },
+    { id: 'cat-2', name: 'Electric' },
+  ];
+
+  it.each<[PortalLanguage]>([['en'], ['he']])('renders a labelled search form in %s', (language) => {
+    const service = language === 'he' ? heService : enService;
+    const html = renderView(language, viewProps({ data: SAMPLE, categories: CATEGORIES }));
+
+    expect(html).toContain('role="search"');
+    expect(html).toContain(`aria-label="${service.portal.list.filters.title}"`);
+    expect(html.match(/<h1/g)).toHaveLength(1);
+
+    // Two date inputs, an apartment input limited to 20 characters, two selects.
+    expect(html.match(/type="date"/g)).toHaveLength(2);
+    expect(html).toMatch(/<input[^>]*name="apartment"[^>]*maxLength="20"|<input[^>]*maxLength="20"[^>]*name="apartment"/);
+    expect(html.match(/<select/g)).toHaveLength(2);
+
+    // Every control has a visible label that points at it.
+    for (const label of [
+      service.portal.list.filters.dateFrom,
+      service.portal.list.filters.dateTo,
+      service.fields.apartment,
+      service.portal.list.category,
+      service.portal.list.status,
+    ]) {
+      expect(html).toMatch(new RegExp(`<label for="[^"]+">${label}</label>`));
+    }
+    const ids = [...html.matchAll(/ id="([^"]+)"/g)].map((match) => match[1]);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const target of html.matchAll(/<label for="([^"]+)"/g)) expect(ids).toContain(target[1]);
+
+    // Category: All first, then the active categories; status: All, then the four statuses.
+    expect(html).toMatch(new RegExp(`<option value=""( selected="")?>${service.portal.list.filters.allCategories}</option>`));
+    expect(html.indexOf('Plumbing')).toBeGreaterThan(html.indexOf(service.portal.list.filters.allCategories));
+    expect(html).toContain('<option value="cat-2">Electric</option>');
+    expect(html).toMatch(new RegExp(`<option value=""( selected="")?>${service.portal.list.filters.allStatuses}</option>`));
+    for (const status of STATUSES) expect(html).toContain(`<option value="${status}">${service.status[status]}</option>`);
+
+    // Buttons with visible text.
+    expect(html).toContain(`>${service.portal.list.filters.search}</button>`);
+    expect(html).toContain(`>${service.portal.list.filters.clear}</button>`);
+    expect(html).toContain('type="submit"');
+  });
+
+  it('shows the Resolved text for the closed status', () => {
+    expect(renderView('en', viewProps({ data: SAMPLE }))).toContain('<option value="closed">Resolved</option>');
+    expect(renderView('he', viewProps({ data: SAMPLE }))).toContain('<option value="closed">טופלה</option>');
+  });
+
+  it('shows the applied values in the controls', () => {
+    const applied = filters({ status: 'closed', categoryId: 'cat-2', apartment: '4ב', dateFrom: '2024-03-01', dateTo: '2024-03-31' });
+    const html = renderView('en', viewProps({ data: SAMPLE, filters: applied, categories: CATEGORIES }));
+    expect(html).toContain('value="2024-03-01"');
+    expect(html).toContain('value="2024-03-31"');
+    expect(html).toContain('value="4ב"');
+    expect(html).toMatch(/<option value="closed" selected="">Resolved<\/option>/);
+    expect(html).toMatch(/<option value="cat-2" selected="">Electric<\/option>/);
+  });
+
+  it('keeps a category of the address that the configuration does not list selectable', () => {
+    const html = renderView('en', viewProps({ data: SAMPLE, filters: filters({ categoryId: 'gone' }), categories: CATEGORIES }));
+    expect(html).toMatch(new RegExp(`<option value="gone" selected="">${enService.portal.list.filters.selectedCategory}</option>`));
+  });
+
+  it('shows the date-range error beside both dates', () => {
+    for (const language of ['en', 'he'] as const) {
+      const service = language === 'he' ? heService : enService;
+      const html = renderView(language, viewProps({ isError: true, filterError: 'invalid_date_range' }));
+      expect(html).toContain(`${service.a11y.errorPrefix} ${service.errors.invalid_date_range}`);
+      const dates = [...html.matchAll(/<input[^>]*type="date"[^>]*>/g)].map((match) => match[0]);
+      expect(dates).toHaveLength(2);
+      const errorId = /<p id="([^"]+)" class="portal-error portal-filter-error"/.exec(html)?.[1];
+      expect(errorId).toBeDefined();
+      for (const input of dates) {
+        expect(input).toContain('aria-invalid="true"');
+        expect(input).toContain(`aria-describedby="${errorId}"`);
+      }
+      expect(html).not.toContain(service.portal.list.loadError);
+    }
+  });
+
+  it('shows the filter error beside the apartment, category and status fields, not the dates', () => {
+    const html = renderView('en', viewProps({ isError: true, filterError: 'invalid_filter' }));
+    expect(html).toContain(`${enService.a11y.errorPrefix} ${enService.errors.invalid_filter}`);
+    const errorId = /<p id="([^"]+)" class="portal-error portal-filter-error"/.exec(html)?.[1];
+    const described = html.match(new RegExp(`aria-describedby="${errorId}"`, 'g'));
+    expect(described).toHaveLength(3);
+    const dates = [...html.matchAll(/<input[^>]*type="date"[^>]*>/g)].map((match) => match[0]);
+    for (const input of dates) expect(input).not.toContain('aria-invalid');
+  });
+
+  it('shows no error text without a rejected filter', () => {
+    const html = renderView('en', viewProps({ data: SAMPLE }));
+    expect(html).not.toContain('portal-filter-error');
+    expect(html).not.toContain('aria-invalid');
+  });
+
+  it('says that nothing matched, apart from "no tickets yet", when filters are active', () => {
+    for (const language of ['en', 'he'] as const) {
+      const service = language === 'he' ? heService : enService;
+      const filtered = renderView(language, viewProps({ data: page([], 0), filters: filters({ status: 'closed' }) }));
+      expect(filtered).toContain(service.portal.list.filters.noMatches);
+      expect(filtered).not.toContain(service.portal.list.empty);
+      expect(filtered).not.toContain('<table');
+      // The form stays, so the customer can change or clear the search.
+      expect(filtered).toContain('role="search"');
+
+      const plain = renderView(language, viewProps({ data: page([], 0) }));
+      expect(plain).toContain(service.portal.list.empty);
+      expect(plain).not.toContain(service.portal.list.filters.noMatches);
+    }
+  });
+
+  it('keeps the filters in the page links', () => {
+    const many = page([row(10001)], 120, 2);
+    const html = renderView(
+      'en',
+      viewProps({ data: many, pageNumber: 2, filters: filters({ status: 'closed', apartment: '12' }) }),
+    );
+    expect(html).toContain('href="/service?status=closed&amp;apartment=12"');
+    expect(html).toContain('href="/service?status=closed&amp;apartment=12&amp;page=3"');
+  });
+});
+
+describe('TicketListScreen with filters in the address', () => {
+  function renderFiltered(location: string, filterKey: Parameters<typeof ticketKeys.list>[1], data: TicketPage, pageNumber = 1): string {
+    const client = new QueryClient();
+    client.setQueryData(ticketKeys.list(pageNumber, filterKey), data);
+    return renderToStaticMarkup(
+      createElement(
+        I18nextProvider,
+        { i18n: i18nFor('en') },
+        createElement(
+          QueryClientProvider,
+          { client },
+          createElement(StaticRouter, { location, basename: '/service' }, createElement(TicketListScreen)),
+        ),
+      ),
+    );
+  }
+
+  it('reads the filters from the address, shows the matching rows and puts the values in the form', () => {
+    const html = renderFiltered('/service?status=closed&apartment=12&date_from=2024-03-01', {
+      status: 'closed',
+      apartment: '12',
+      dateFrom: '2024-03-01',
+    }, page([row(10055, 'closed')], 1));
+    expect(html).toContain('<bdi dir="ltr">10055</bdi>');
+    expect(html).toContain('value="2024-03-01"');
+    expect(html).toContain('value="12"');
+    expect(html).toMatch(/<option value="closed" selected="">Resolved<\/option>/);
+  });
+
+  it('shows the filtered empty message when the filtered list is empty', () => {
+    const html = renderFiltered('/service?status=cancelled', { status: 'cancelled' }, page([], 0));
+    expect(html).toContain(enService.portal.list.filters.noMatches);
+    expect(html).not.toContain(enService.portal.list.empty);
+  });
+
+  it('keeps the filters in the next-page link', () => {
+    const html = renderFiltered('/service?status=received', { status: 'received' }, page([row(10001)], 120, 1));
+    expect(html).toContain('href="/service?status=received&amp;page=2"');
+  });
+
+  it('does not use the unfiltered cache entry for a filtered address', () => {
+    const client = new QueryClient();
+    client.setQueryData(ticketKeys.list(1), page([row(10099)], 1));
+    const html = renderToStaticMarkup(
+      createElement(
+        I18nextProvider,
+        { i18n: i18nFor('en') },
+        createElement(
+          QueryClientProvider,
+          { client },
+          createElement(StaticRouter, { location: '/service?status=closed', basename: '/service' }, createElement(TicketListScreen)),
+        ),
+      ),
+    );
+    expect(html).not.toContain('10099');
+    expect(html).toContain(enService.portal.loading);
   });
 });

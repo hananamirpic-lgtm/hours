@@ -59,6 +59,14 @@ from app.db.base import Base
 #: front ends translate them. Repeated as literals in migration 0011, which is a frozen record.
 TICKET_STATUSES = ("received", "in_progress", "closed", "cancelled")
 
+#: The two kinds of history entry (task 30.22): a technician's note and the reason of a staff cancel.
+#: Repeated as literals in migration 0014, which is a frozen record.
+HISTORY_ENTRY_KINDS = ("note", "cancellation")
+
+#: When the new-ticket e-mail goes out (task 30.27): for every ticket, or only for an urgent one.
+#: Repeated as literals in migration 0015, which is a frozen record.
+NOTIFY_MODES = ("all", "urgent")
+
 #: The seven configurable field labels (the `field_key` check of `svc_field_labels`).
 FIELD_LABEL_KEYS = ("city", "apartment", "phone", "category", "description", "photo", "urgent")
 
@@ -370,6 +378,7 @@ class HistoryEntry(Base):
     __table_args__ = (
         CheckConstraint("length(entry_text) BETWEEN 1 AND 2000", name="entry_text_length"),
         CheckConstraint("length(technician_name) BETWEEN 1 AND 100", name="technician_name_length"),
+        CheckConstraint(f"kind IN ({_quoted_list(HISTORY_ENTRY_KINDS)})", name="kind_valid"),
         Index("ix_svc_history_entries_ticket_id_created_at", "ticket_id", "created_at"),
     )
 
@@ -388,6 +397,13 @@ class HistoryEntry(Base):
     #: Null means never edited (Requirement 16.5).
     edited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
+    #: `note` for every entry a technician writes (resolutions included), `cancellation` for the entry that
+    #: holds the reason of a staff cancel (task 30.22). Added by migration 0014. Only the cancellation
+    #: entry is ever shown to a customer, as `cancellation_reason` of their own ticket detail.
+    kind: Mapped[str] = mapped_column(
+        Text, nullable=False, default="note", server_default=text("'note'")
+    )
+
     def __repr__(self) -> str:
         return f"HistoryEntry(ticket={self.ticket_id})"
 
@@ -401,7 +417,10 @@ class ServiceSettings(Base):
 
     __tablename__ = "svc_settings"
 
-    __table_args__ = (CheckConstraint("id = 1", name="id_is_one"),)
+    __table_args__ = (
+        CheckConstraint("id = 1", name="id_is_one"),
+        CheckConstraint(f"notify_mode IN ({_quoted_list(NOTIFY_MODES)})", name="notify_mode_valid"),
+    )
 
     #: Always 1: the check constraint is what makes this a one-row table.
     id: Mapped[int] = mapped_column(SmallInteger, primary_key=True, autoincrement=False, default=1)
@@ -411,6 +430,16 @@ class ServiceSettings(Base):
     )
     photo_upload_enabled: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default=true()
+    )
+    #: The recipients of the new-ticket e-mail (task 30.27): at most three normalised addresses joined by
+    #: a comma (the address grammar has no comma), or the empty string for none. Added by migration 0015.
+    #: Never part of a customer response.
+    notify_emails: Mapped[str] = mapped_column(
+        Text, nullable=False, default="", server_default=text("''")
+    )
+    #: `all` sends the e-mail for every new ticket, `urgent` only for an urgent one. Added by migration 0015.
+    notify_mode: Mapped[str] = mapped_column(
+        Text, nullable=False, default="all", server_default=text("'all'")
     )
 
     updated_at: Mapped[datetime] = mapped_column(

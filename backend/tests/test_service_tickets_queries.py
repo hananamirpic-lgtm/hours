@@ -232,13 +232,37 @@ def test_customer_detail_returns_the_values_stored_on_the_ticket(session, custom
         "description",
         "has_photo",
         "locality",
+        "cancellation_reason",
     }
+    assert detail.cancellation_reason is None
 
 
 def test_customer_detail_has_photo_is_false_without_a_photo(session, customer, make_ticket) -> None:
     ticket = make_ticket()
 
     assert get_customer_ticket(session, customer.id, ticket.ticket_number).has_photo is False
+
+
+def test_customer_detail_carries_only_the_cancellation_entry_of_its_own_ticket(
+    session, customer, make_customer, make_ticket
+) -> None:
+    mine = make_ticket(status="cancelled")
+    other = make_ticket(owner=make_customer("Other"), status="cancelled")
+    for ticket, text, kind in (
+        (mine, "A note for staff", "note"),
+        (mine, "Resident moved out", "cancellation"),
+        (other, "Someone else's reason", "cancellation"),
+    ):
+        session.add(
+            HistoryEntry(
+                ticket_id=ticket.id, entry_text=text, technician_name="Dana", kind=kind, created_at=BASE_TIME
+            )
+        )
+    session.commit()
+
+    detail = get_customer_ticket(session, customer.id, mine.ticket_number)
+
+    assert detail.cancellation_reason == "Resident moved out"
 
 
 def test_not_owned_missing_and_malformed_tickets_give_the_same_error(

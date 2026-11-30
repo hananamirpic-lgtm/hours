@@ -101,20 +101,34 @@ class ResolutionRequest(_Request):
     part_ids: Any = None
 
 
+class CancellationRequest(_Request):
+    """The `cancellation` of a staff status change to cancelled (task 30.22): why the ticket is cancelled.
+
+    `reason` is `Any` and defaults to `None`, like the history body, so that a missing or non-string value
+    reaches the cancellation service and gets `invalid_history_text` under `fields.reason`. An unknown key
+    is `unknown_field`.
+    """
+
+    reason: Any = None
+
+
 class StatusChangeRequest(_Request):
-    """`POST /staff/tickets/{n}/status` (R14.6, R14.8, R14.11, R29.1).
+    """`POST /staff/tickets/{n}/status` (R14.6, R14.8, R14.11, R29.1, task 30.22).
 
     `expected_status` and `target_status` are validated by the lifecycle service (codes
     `invalid_expected_status` and `invalid_target_status`). `assigned_technician_name` is the optional
     name set when a ticket moves from received to in progress; its length is checked by the service.
     `resolution` is required for the target `closed` (`resolution_required`) and refused for any other
     target (`unknown_field`); the lifecycle service decides, so a null and a missing value are the same.
+    `cancellation` is required for the target `cancelled` (`fields.reason`) and refused for any other
+    target (`unknown_field`), the same way.
     """
 
     expected_status: Any = None
     target_status: Any = None
     assigned_technician_name: str | None = None
     resolution: ResolutionRequest | None = None
+    cancellation: CancellationRequest | None = None
 
 
 class AssignedTechnicianRequest(_Request):
@@ -231,6 +245,18 @@ class SettingsUpdateRequest(_Request):
     photo_upload_enabled: StrictBool
 
 
+class NotificationSettingsRequest(_Request):
+    """`PUT /staff/notification-settings` (task 30.27): the recipients and the mode of the new-ticket e-mail.
+
+    Both values are `Any` and default to `None`, like the history body, so that a missing or malformed value
+    reaches the config service and gets `invalid_notify_email` or `invalid_notify_mode` under its field,
+    together with the other failing field, instead of a generic validation error.
+    """
+
+    notify_emails: Any = None
+    notify_mode: Any = None
+
+
 # --- shared small models
 
 
@@ -343,6 +369,10 @@ class CustomerTicketDetail(CustomerTicketRow):
     has_photo: bool
     #: The settlement of the ticket with its current names (R30.5); null for a ticket with a text city.
     locality: LocalityRef | None = None
+    #: Why staff cancelled the ticket (task 30.22): the text of the ticket's cancellation history entry.
+    #: Null for every ticket staff did not cancel, including one the customer cancelled. It is the only
+    #: piece of the history a customer response carries; the history itself is never sent to a customer.
+    cancellation_reason: str | None = None
 
 
 class CustomerTicketPage(_Response):
@@ -375,11 +405,16 @@ def customer_ticket_row(ticket: Ticket, category: Category) -> CustomerTicketRow
 
 
 def customer_ticket_detail(
-    ticket: Ticket, category: Category, locality: Locality | None = None
+    ticket: Ticket,
+    category: Category,
+    locality: Locality | None = None,
+    cancellation_reason: str | None = None,
 ) -> CustomerTicketDetail:
-    """The customer detail of a stored ticket. Copies exactly the eleven listed fields.
+    """The customer detail of a stored ticket. Copies exactly the twelve listed fields.
 
     `locality` is the ticket's settlement row, read by the caller, or `None` when it has none.
+    `cancellation_reason` is the reason of a staff cancel, read by the caller; the customer's own cancel
+    has none.
     """
     return CustomerTicketDetail(
         ticket_number=ticket.ticket_number,
@@ -393,6 +428,7 @@ def customer_ticket_detail(
         description=ticket.description,
         has_photo=ticket.photo_key is not None,
         locality=None if locality is None else locality_ref(locality),
+        cancellation_reason=cancellation_reason,
     )
 
 
@@ -400,7 +436,11 @@ def customer_ticket_detail(
 
 
 class HistoryEntryOut(_Response):
-    """One treatment-history entry (R16.9). `edited_at` is null until the entry is edited."""
+    """One treatment-history entry (R16.9). `edited_at` is null until the entry is edited.
+
+    `kind` is `cancellation` for the entry that holds the reason of a staff cancel (task 30.22) and `note`
+    for every other entry.
+    """
 
     model_config = ConfigDict(extra="forbid", from_attributes=True)
 
@@ -409,6 +449,7 @@ class HistoryEntryOut(_Response):
     technician_name: str
     created_at: datetime
     edited_at: datetime | None
+    kind: Literal["note", "cancellation"] = "note"
 
 
 class StaffTicketRow(_Response):
@@ -558,6 +599,16 @@ class LabelsResponse(_Response):
     """The seven field labels."""
 
     labels: dict[FieldLabelKey, LabelTexts]
+
+
+class NotificationSettingsResponse(_Response):
+    """`GET` and `PUT /staff/notification-settings`: up to three addresses, and `all` or `urgent`.
+
+    Staff only. Not part of `FormConfig`, so no customer response can carry an address (task 30.27).
+    """
+
+    notify_emails: list[str]
+    notify_mode: Literal["all", "urgent"]
 
 
 class SettingsResponse(_Response):
