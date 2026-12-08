@@ -518,7 +518,7 @@ PROBES: tuple[Probe, ...] = (
         "/staff/notification-settings",
         CONFIG_STAFF,
         200,
-        json={"notify_emails": ["staff@example.com"], "notify_mode": "all"},
+        json={"notify_emails": ["staff@example.com"], "notify_mode": "all", "telegram_chat_ids": ["42"]},
     ),
     Probe("PUT", "/staff/labels", CONFIG_STAFF, 200, json={"labels": {"city": {"he": "עיר", "en": "City"}}}),
     # --- configuration staff: the company name and logo (R28.1), the read included

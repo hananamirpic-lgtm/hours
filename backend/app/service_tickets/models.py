@@ -442,6 +442,13 @@ class ServiceSettings(Base):
         Text, nullable=False, default="all", server_default=text("'all'")
     )
 
+    #: The Telegram chats of the new-ticket message (task 30.31): at most three chat ids (signed integers,
+    #: a group's is negative) joined by a comma, or the empty string for none. Added by migration 0016.
+    #: Never part of a customer response.
+    telegram_chat_ids: Mapped[str] = mapped_column(
+        Text, nullable=False, default="", server_default=text("''")
+    )
+
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utcnow, server_default=func.now(), onupdate=_utcnow
     )

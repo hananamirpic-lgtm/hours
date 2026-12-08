@@ -284,6 +284,30 @@ def normalize_notify_email(raw: object) -> str | None:
     return text
 
 
+#: Longest Telegram chat id as text, in characters (a minus sign and 19 digits).
+TELEGRAM_CHAT_ID_MAX_LENGTH = 20
+
+# A signed integer without a plus sign, a leading zero or zero itself: `123456789` (a person) or
+# `-1001234567890` (a group). ASCII digits only, so nothing else can reach the request path or body.
+_TELEGRAM_CHAT_ID = re.compile(r"-?[1-9][0-9]*")
+
+
+def normalize_telegram_chat_id(raw: object) -> str | None:
+    """The trimmed chat id when `raw` is a valid one, else `None` (task 30.31).
+
+    Only a string counts (a JSON number or boolean is refused, so a large id never loses digits on the
+    way). One to 20 characters, a signed integer in the strict grammar above.
+    """
+    if not isinstance(raw, str):
+        return None
+    text = raw.strip()
+    if not text or len(text) > TELEGRAM_CHAT_ID_MAX_LENGTH or not text.isascii():
+        return None
+    if _TELEGRAM_CHAT_ID.fullmatch(text) is None:
+        return None
+    return text
+
+
 def fold_key(value: str) -> str:
     """The comparison key for uniqueness checks: NFC, then trimmed, then case-folded.
 

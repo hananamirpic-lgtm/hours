@@ -170,6 +170,9 @@ class Settings(BaseSettings):
     # never logged and never in a response.
     service_smtp_username: str = ""
     service_smtp_password: SecretStr = SecretStr("")
+    # Token of the Telegram bot that sends the new-ticket message (task 30.31). Empty: Telegram is off. A
+    # secret: a SecretStr, never logged and never in a response (the token is part of the request URL).
+    service_telegram_bot_token: SecretStr = SecretStr("")
 
     @field_validator("jwt_secret_key", "encryption_key")
     @classmethod

@@ -92,6 +92,7 @@ from app.service_tickets.error_codes import (
     CODE_INVALID_SETTLEMENT_NAME_HE,
     CODE_INVALID_TARGET_STATUS,
     CODE_INVALID_TECHNICIAN_NAME,
+    CODE_INVALID_TELEGRAM_CHAT,
     CODE_INVALID_TICKET_NUMBER,
     CODE_INVALID_TRANSITION,
     CODE_LAST_ACTIVE_CATEGORY,
@@ -103,6 +104,7 @@ from app.service_tickets.error_codes import (
     CODE_TICKET_NOT_FOUND,
     CODE_TICKET_STATUS_CHANGED,
     CODE_TOO_MANY_NOTIFY_EMAILS,
+    CODE_TOO_MANY_TELEGRAM_CHATS,
     CODE_UNKNOWN_FIELD,
 )
 from app.service_tickets.grammars import (
@@ -275,6 +277,9 @@ _ERROR_STATUS: dict[str, HTTPStatus] = {
     CODE_INVALID_NOTIFY_EMAIL: HTTPStatus.UNPROCESSABLE_ENTITY,
     CODE_TOO_MANY_NOTIFY_EMAILS: HTTPStatus.UNPROCESSABLE_ENTITY,
     CODE_INVALID_NOTIFY_MODE: HTTPStatus.UNPROCESSABLE_ENTITY,
+    # Telegram chat settings (task 30.31, R32)
+    CODE_INVALID_TELEGRAM_CHAT: HTTPStatus.UNPROCESSABLE_ENTITY,
+    CODE_TOO_MANY_TELEGRAM_CHATS: HTTPStatus.UNPROCESSABLE_ENTITY,
     CODE_UNKNOWN_FIELD: HTTPStatus.UNPROCESSABLE_ENTITY,
 }
 
@@ -1120,6 +1125,7 @@ def _notification_settings_out(settings: config_service.NotificationSettings) ->
     return NotificationSettingsResponse(
         notify_emails=list(settings.emails),
         notify_mode=settings.mode,  # type: ignore[arg-type]  # `all` or `urgent`, checked by the service
+        telegram_chat_ids=list(settings.telegram_chat_ids),
     )
 
 
@@ -1143,12 +1149,16 @@ def get_notification_settings(session: ServiceSession) -> NotificationSettingsRe
 def update_notification_settings(
     body: NotificationSettingsRequest, session: ServiceSession
 ) -> NotificationSettingsResponse:
-    """Replace the recipients and the mode. 422 `invalid_notify_email`, `too_many_notify_emails` or
-    `invalid_notify_mode` under `fields.notify_emails` and `fields.notify_mode`; nothing is stored then
+    """Replace the recipients, the Telegram chats and the mode. 422 `invalid_notify_email`,
+    `too_many_notify_emails`, `invalid_telegram_chat`, `too_many_telegram_chats` or `invalid_notify_mode`
+    under `fields.notify_emails`, `fields.telegram_chat_ids` and `fields.notify_mode`; nothing is stored then
     (R32.2, R32.3)."""
     with _domain_errors(session):
         settings = config_service.update_notification_settings(
-            session, emails=body.notify_emails, mode=body.notify_mode
+            session,
+            emails=body.notify_emails,
+            mode=body.notify_mode,
+            telegram_chat_ids=body.telegram_chat_ids,
         )
         out = _notification_settings_out(settings)
     session.commit()

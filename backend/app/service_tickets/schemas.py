@@ -246,15 +246,18 @@ class SettingsUpdateRequest(_Request):
 
 
 class NotificationSettingsRequest(_Request):
-    """`PUT /staff/notification-settings` (task 30.27): the recipients and the mode of the new-ticket e-mail.
+    """`PUT /staff/notification-settings` (tasks 30.27, 30.31): the e-mail recipients, the Telegram chats and
+    the mode of the new-ticket message.
 
-    Both values are `Any` and default to `None`, like the history body, so that a missing or malformed value
-    reaches the config service and gets `invalid_notify_email` or `invalid_notify_mode` under its field,
-    together with the other failing field, instead of a generic validation error.
+    The values are `Any` and default to `None`, like the history body, so that a missing or malformed value
+    reaches the config service and gets `invalid_notify_email`, `invalid_telegram_chat` or
+    `invalid_notify_mode` under its field, together with the other failing fields, instead of a generic
+    validation error. An older client that omits `telegram_chat_ids` fails cleanly that way.
     """
 
     notify_emails: Any = None
     notify_mode: Any = None
+    telegram_chat_ids: Any = None
 
 
 # --- shared small models
@@ -602,13 +605,16 @@ class LabelsResponse(_Response):
 
 
 class NotificationSettingsResponse(_Response):
-    """`GET` and `PUT /staff/notification-settings`: up to three addresses, and `all` or `urgent`.
+    """`GET` and `PUT /staff/notification-settings`: up to three addresses, up to three Telegram chat ids
+    (signed integers as text), and `all` or `urgent` (shared by the e-mail and Telegram).
 
-    Staff only. Not part of `FormConfig`, so no customer response can carry an address (task 30.27).
+    Staff only. Not part of `FormConfig`, so no customer response can carry an address or a chat id
+    (tasks 30.27 and 30.31).
     """
 
     notify_emails: list[str]
     notify_mode: Literal["all", "urgent"]
+    telegram_chat_ids: list[str]
 
 
 class SettingsResponse(_Response):

@@ -1616,7 +1616,11 @@ def _explicit_fixtures() -> dict[Key, list[Call]]:
         "/staff/notification-settings",
         Call("reads", 200, lambda w: as_staff(w, w.admin, "/staff/notification-settings")),
     )
-    notification = {"notify_emails": ["Staff@Example.com"], "notify_mode": "urgent"}
+    notification = {
+        "notify_emails": ["Staff@Example.com"],
+        "notify_mode": "urgent",
+        "telegram_chat_ids": ["-1001234567890"],
+    }
     add(
         "PUT",
         "/staff/notification-settings",
@@ -1630,6 +1634,14 @@ def _explicit_fixtures() -> dict[Key, list[Call]]:
                 w, w.ops, "/staff/notification-settings", json={**notification, "notify_emails": ["x"]}
             ),
             "invalid_notify_email",
+        ),
+        Call(
+            "a bad chat id",
+            422,
+            lambda w: as_staff(
+                w, w.ops, "/staff/notification-settings", json={**notification, "telegram_chat_ids": ["x"]}
+            ),
+            "invalid_telegram_chat",
         ),
     )
     add(

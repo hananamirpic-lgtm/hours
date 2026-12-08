@@ -630,7 +630,9 @@ def _draft_notice(
     (no address set, or mode `urgent` for a ticket that is not urgent). Plain values only: no phone number,
     no customer name, no ORM object."""
     settings = config_admin.get_notification_settings(session)
-    if not notify.should_notify(settings.emails, settings.mode, clean.urgent):
+    if not notify.should_notify(
+        settings.emails, settings.mode, clean.urgent, settings.telegram_chat_ids
+    ):
         return None
     category = next((c for c in form.categories if c.id == clean.category_id), None)
     return notify.NewTicketNotice(
@@ -642,6 +644,7 @@ def _draft_notice(
         category_en=category.name_en if category is not None else "",
         description=clean.description,
         recipients=settings.emails,
+        telegram_chat_ids=settings.telegram_chat_ids,
     )
 
 

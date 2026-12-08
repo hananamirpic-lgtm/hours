@@ -84,6 +84,9 @@ export const ERROR_CODES = [
   'invalid_notify_email',
   'too_many_notify_emails',
   'invalid_notify_mode',
+  // Telegram chat settings
+  'invalid_telegram_chat',
+  'too_many_telegram_chats',
   // Server
   'service_unavailable',
   'photo_storage_unavailable',

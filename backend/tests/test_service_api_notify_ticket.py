@@ -52,6 +52,21 @@ class FakeTransport:
         self.sent.append((message, list(recipients)))
 
 
+class FakeTelegram:
+    """Records each (chat id, text); a chat id in `failing` always raises, with a message that holds a URL."""
+
+    def __init__(self, failing: Sequence[str] = ()) -> None:
+        self.failing = set(failing)
+        self.attempts: list[str] = []
+        self.sent: list[tuple[str, str]] = []
+
+    def send(self, chat_id: str, text: str) -> None:
+        self.attempts.append(chat_id)
+        if chat_id in self.failing:
+            raise OSError("https://api.telegram.org/bot123456:SECRET-TOKEN-VALUE/sendMessage failed")
+        self.sent.append((chat_id, text))
+
+
 @pytest.fixture(autouse=True)
 def numbered() -> Iterator[None]:
     counter = itertools.count(1)
@@ -73,12 +88,26 @@ def transport() -> FakeTransport:
 
 
 @pytest.fixture
-def client(settings, session: Session, transport: FakeTransport) -> Iterator[TestClient]:
-    application = _build(settings, session, transport, enabled=True)
+def telegram() -> FakeTelegram:
+    return FakeTelegram()
+
+
+@pytest.fixture
+def client(
+    settings, session: Session, transport: FakeTransport, telegram: FakeTelegram
+) -> Iterator[TestClient]:
+    application = _build(settings, session, transport, enabled=True, telegram=telegram)
     yield TestClient(application, raise_server_exceptions=False)
 
 
-def _build(settings, session: Session, transport: FakeTransport, *, enabled: bool) -> FastAPI:
+def _build(
+    settings,
+    session: Session,
+    transport: FakeTransport,
+    *,
+    enabled: bool,
+    telegram: FakeTelegram | None = None,
+) -> FastAPI:
     changes = {
         "service_tickets_enabled": "true" if enabled else "",
         "service_accessibility_contact": "a@example.test",
@@ -93,12 +122,18 @@ def _build(settings, session: Session, transport: FakeTransport, *, enabled: boo
 
     def sender() -> Callable[[notify.NewTicketNotice], None]:
         def send(notice: notify.NewTicketNotice) -> None:
-            notify.deliver(
-                notice,
-                from_address="no-reply@hours.local",
-                transport=transport,
-                sleep=lambda _seconds: None,
-            )
+            # The same shape as `notify.send_with_app_settings`: e-mail when an address is set, then Telegram.
+            if notice.recipients:
+                notify.deliver(
+                    notice,
+                    from_address="no-reply@hours.local",
+                    transport=transport,
+                    sleep=lambda _seconds: None,
+                )
+            if notice.telegram_chat_ids:
+                notify.deliver_telegram(
+                    notice, transport=telegram or FakeTelegram(), sleep=lambda _seconds: None
+                )
 
         return send
 
@@ -144,15 +179,16 @@ def category(session: Session) -> Category:
 
 @pytest.fixture
 def notify_to(session: Session):
-    """`notify_to(emails, mode)` stores the notification settings."""
+    """`notify_to(emails, mode, chats)` stores the notification settings."""
 
-    def _set(emails: str, mode: str = "all") -> None:
+    def _set(emails: str, mode: str = "all", chats: str = "") -> None:
         row = session.get(ServiceSettings, 1, populate_existing=True)
         if row is None:
             row = ServiceSettings(id=1, description_required=True, photo_upload_enabled=True)
             session.add(row)
         row.notify_emails = emails
         row.notify_mode = mode
+        row.telegram_chat_ids = chats
         session.commit()
 
     return _set
@@ -383,3 +419,162 @@ def test_flag_off_the_settings_route_is_unknown(
     response = client.get(f"{API}/staff/notification-settings", headers={"Authorization": f"Bearer {token}"})
 
     assert response.status_code == 404
+
+
+# --------------------------------------------------------------------------- Telegram (task 30.31)
+
+
+def test_nothing_is_sent_to_telegram_while_no_chat_is_set(
+    client: TestClient, telegram: FakeTelegram, customer: Customer, category: Category, notify_to
+) -> None:
+    notify_to(RECIPIENT, "all", chats="")
+
+    assert _submit(client, customer, category).status_code == 201
+
+    assert telegram.attempts == []
+
+
+def test_a_chat_without_any_address_still_gets_the_message(
+    client: TestClient,
+    transport: FakeTransport,
+    telegram: FakeTelegram,
+    customer: Customer,
+    category: Category,
+    notify_to,
+) -> None:
+    notify_to("", "all", chats="-1001234567890")
+
+    response = _submit(client, customer, category)
+
+    assert response.status_code == 201
+    assert transport.attempts == 0
+    ((chat, text),) = telegram.sent
+    assert chat == "-1001234567890"
+    assert str(response.json()["ticket_number"]) in text
+    assert "Haifa" in text and "Plumbing" in text and "The kitchen tap leaks." in text
+
+
+def test_telegram_mode_all_sends_for_every_ticket_and_urgent_only_for_an_urgent_one(
+    client: TestClient, telegram: FakeTelegram, customer: Customer, category: Category, notify_to
+) -> None:
+    notify_to("", "all", chats="42")
+    assert _submit(client, customer, category, urgent="false").status_code == 201
+    assert _submit(client, customer, category, urgent="true").status_code == 201
+    assert len(telegram.sent) == 2
+
+    notify_to("", "urgent", chats="42")
+    assert _submit(client, customer, category, urgent="false").status_code == 201
+    assert len(telegram.sent) == 2
+    assert _submit(client, customer, category, urgent="true").status_code == 201
+    assert len(telegram.sent) == 3
+    assert telegram.sent[-1][1].startswith("[דחוף / URGENT]")
+
+
+def test_three_chats_each_get_the_one_message_and_the_email_is_sent_too(
+    client: TestClient,
+    transport: FakeTransport,
+    telegram: FakeTelegram,
+    customer: Customer,
+    category: Category,
+    notify_to,
+) -> None:
+    notify_to(RECIPIENT, "all", chats="1,-2,3")
+
+    assert _submit(client, customer, category).status_code == 201
+
+    assert [chat for chat, _text in telegram.sent] == ["1", "-2", "3"]
+    assert len({text for _chat, text in telegram.sent}) == 1
+    assert len(transport.sent) == 1
+
+
+def test_one_failing_chat_does_not_block_the_others_or_the_ticket(
+    settings, session: Session, transport: FakeTransport, customer: Customer, category: Category, notify_to
+) -> None:
+    telegram = FakeTelegram(failing=["-2"])
+    client = TestClient(
+        _build(settings, session, transport, enabled=True, telegram=telegram), raise_server_exceptions=False
+    )
+    notify_to("", "all", chats="1,-2,3")
+
+    response = _submit(client, customer, category)
+
+    assert response.status_code == 201
+    assert _ticket_count(session) == 1
+    assert [chat for chat, _text in telegram.sent] == ["1", "3"]
+    assert telegram.attempts == ["1", "-2", "-2", "3"]  # the failing chat is tried twice, the rest once
+
+
+def test_the_telegram_text_has_no_phone_and_no_name(
+    client: TestClient, telegram: FakeTelegram, customer: Customer, category: Category, notify_to
+) -> None:
+    notify_to("", "all", chats="42")
+
+    assert _submit(client, customer, category).status_code == 201
+
+    ((_chat, text),) = telegram.sent
+    for private in (RESIDENT_PHONE, RESIDENT_PHONE_AS_TYPED, "5556677", RESIDENT_NAME, "Avi", "Cohen"):
+        assert private not in text
+
+
+def test_a_ticket_opened_by_staff_sends_nothing_to_telegram(
+    client: TestClient,
+    telegram: FakeTelegram,
+    session: Session,
+    customer: Customer,
+    category: Category,
+    notify_to,
+    make_user,
+) -> None:
+    notify_to(RECIPIENT, "all", chats="42")
+    user = make_user(role=UserRole.TECHNICIAN, is_2fa_enabled=True, must_change_password=False)
+    token = create_access_token(user_id=user.id, token_version=user.token_version, role=user.role.value)
+    fields = {"customer_id": str(customer.id), **_good(category, urgent="true")}
+
+    response = client.post(
+        f"{API}/staff/tickets", files=_parts(fields), headers={"Authorization": f"Bearer {token}"}
+    )
+
+    assert response.status_code == 201
+    assert telegram.attempts == []
+
+    assert _submit(client, customer, category, urgent="true").status_code == 201  # control
+    assert len(telegram.sent) == 1
+
+
+def test_a_failing_telegram_leaves_the_log_without_the_token_the_url_or_the_chat_ids(
+    settings,
+    session: Session,
+    transport: FakeTransport,
+    customer: Customer,
+    category: Category,
+    notify_to,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    telegram = FakeTelegram(failing=["-1009876543210", "555000111"])
+    client = TestClient(
+        _build(settings, session, transport, enabled=True, telegram=telegram), raise_server_exceptions=False
+    )
+    notify_to("", "all", chats="-1009876543210,555000111")
+
+    with caplog.at_level("DEBUG"):
+        response = _submit(client, customer, category, description="a secret description text")
+
+    assert response.status_code == 201
+    logged = "\n".join(
+        record.getMessage() + str(record.exc_info) + str(record.args)
+        for record in caplog.records
+        if record.name == notify.__name__
+    )
+    assert "new-ticket telegram" in logged  # the failure is logged ...
+    for secret in (
+        "SECRET-TOKEN-VALUE",
+        "123456:",
+        "api.telegram.org",
+        "sendMessage",
+        "-1009876543210",
+        "555000111",
+        "a secret description text",
+        "Haifa",
+    ):
+        assert secret not in logged  # ... without any of these
+    assert "OSError" in logged

@@ -104,6 +104,10 @@ CODE_INVALID_NOTIFY_EMAIL = "invalid_notify_email"
 CODE_TOO_MANY_NOTIFY_EMAILS = "too_many_notify_emails"
 CODE_INVALID_NOTIFY_MODE = "invalid_notify_mode"
 
+# --- Telegram chat settings, task 30.31, requirement 32
+CODE_INVALID_TELEGRAM_CHAT = "invalid_telegram_chat"
+CODE_TOO_MANY_TELEGRAM_CHATS = "too_many_telegram_chats"
+
 # --- Server
 CODE_SERVICE_UNAVAILABLE = "service_unavailable"
 CODE_PHOTO_STORAGE_UNAVAILABLE = "photo_storage_unavailable"
@@ -195,6 +199,9 @@ ERROR_CODES: tuple[str, ...] = (
     CODE_INVALID_NOTIFY_EMAIL,
     CODE_TOO_MANY_NOTIFY_EMAILS,
     CODE_INVALID_NOTIFY_MODE,
+    # Telegram chat settings
+    CODE_INVALID_TELEGRAM_CHAT,
+    CODE_TOO_MANY_TELEGRAM_CHATS,
     # Server
     CODE_SERVICE_UNAVAILABLE,
     CODE_PHOTO_STORAGE_UNAVAILABLE,

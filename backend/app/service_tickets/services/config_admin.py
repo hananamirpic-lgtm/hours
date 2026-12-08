@@ -70,13 +70,15 @@ from app.service_tickets.error_codes import (
     CODE_INVALID_PART_NAME_HE,
     CODE_INVALID_SETTLEMENT_NAME_EN,
     CODE_INVALID_SETTLEMENT_NAME_HE,
+    CODE_INVALID_TELEGRAM_CHAT,
     CODE_LAST_ACTIVE_CATEGORY,
     CODE_PART_NOT_FOUND,
     CODE_SETTLEMENT_NOT_FOUND,
     CODE_TOO_MANY_NOTIFY_EMAILS,
+    CODE_TOO_MANY_TELEGRAM_CHATS,
     CODE_UNKNOWN_FIELD,
 )
-from app.service_tickets.grammars import fold_key, normalize_notify_email
+from app.service_tickets.grammars import fold_key, normalize_notify_email, normalize_telegram_chat_id
 from app.service_tickets.models import (
     FIELD_LABEL_KEYS,
     NOTIFY_MODES,
@@ -102,10 +104,13 @@ COMPANY_NAME_MAX_LENGTH = 100
 #: Most recipients of the new-ticket e-mail, and the mode a missing or unknown stored value reads as.
 NOTIFY_EMAILS_MAX = 3
 DEFAULT_NOTIFY_MODE = "all"
+#: Most Telegram chats of the new-ticket message (task 30.31).
+TELEGRAM_CHATS_MAX = 3
 
 #: The field names `ConfigValidationError.fields` uses for the two notification settings.
 FIELD_NOTIFY_EMAILS = "notify_emails"
 FIELD_NOTIFY_MODE = "notify_mode"
+FIELD_TELEGRAM_CHAT_IDS = "telegram_chat_ids"
 
 #: The two results of `delete_named` and `delete_category`.
 REMOVED: Final = "removed"
@@ -276,6 +281,7 @@ class NotificationSettings:
 
     emails: tuple[str, ...]
     mode: str
+    telegram_chat_ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -569,6 +575,7 @@ def get_notification_settings(session: Session) -> NotificationSettings:
     return NotificationSettings(
         emails=tuple(address for address in stored.split(",") if address),
         mode=row.notify_mode if row.notify_mode in NOTIFY_MODES else DEFAULT_NOTIFY_MODE,
+        telegram_chat_ids=tuple(chat for chat in (row.telegram_chat_ids or "").split(",") if chat),
     )
 
 
@@ -594,15 +601,44 @@ def clean_notify_emails(raw: object) -> tuple[str, ...]:
     return tuple(cleaned)
 
 
+def clean_telegram_chat_ids(raw: object) -> tuple[str, ...]:
+    """The chat ids of a submitted list: trimmed, duplicates removed, blank entries dropped.
+
+    Raises `ConfigValidationError` with `invalid_telegram_chat` when `raw` is not a list or an entry is not
+    a valid chat id (a signed integer as text), and with `too_many_telegram_chats` when more than three
+    different ids remain.
+    """
+    if not isinstance(raw, list):
+        raise ConfigValidationError({FIELD_TELEGRAM_CHAT_IDS: CODE_INVALID_TELEGRAM_CHAT})
+    cleaned: list[str] = []
+    for entry in raw:
+        if isinstance(entry, str) and not entry.strip():
+            continue  # an empty field of the form means "no chat here"
+        chat_id = normalize_telegram_chat_id(entry)
+        if chat_id is None:
+            raise ConfigValidationError({FIELD_TELEGRAM_CHAT_IDS: CODE_INVALID_TELEGRAM_CHAT})
+        if chat_id not in cleaned:
+            cleaned.append(chat_id)
+    if len(cleaned) > TELEGRAM_CHATS_MAX:
+        raise ConfigValidationError({FIELD_TELEGRAM_CHAT_IDS: CODE_TOO_MANY_TELEGRAM_CHATS})
+    return tuple(cleaned)
+
+
 def update_notification_settings(
-    session: Session, *, emails: object, mode: object
+    session: Session, *, emails: object, mode: object, telegram_chat_ids: object
 ) -> NotificationSettings:
-    """Replace the recipients and the mode. Both are validated before anything is stored, and the failing
-    fields are reported together. The other settings of the row are not touched. Last save wins."""
+    """Replace the recipients, the Telegram chats and the mode. All three are validated before anything is
+    stored, and the failing fields are reported together. The other settings of the row are not touched.
+    Last save wins."""
     failures: dict[str, str] = {}
     cleaned: tuple[str, ...] = ()
+    cleaned_chats: tuple[str, ...] = ()
     try:
         cleaned = clean_notify_emails(emails)
+    except ConfigValidationError as error:
+        failures.update(error.fields)
+    try:
+        cleaned_chats = clean_telegram_chat_ids(telegram_chat_ids)
     except ConfigValidationError as error:
         failures.update(error.fields)
     if not isinstance(mode, str) or mode not in NOTIFY_MODES:
@@ -615,8 +651,9 @@ def update_notification_settings(
         session.add(row)
     row.notify_emails = ",".join(cleaned)
     row.notify_mode = str(mode)
+    row.telegram_chat_ids = ",".join(cleaned_chats)
     session.flush()
-    return NotificationSettings(emails=cleaned, mode=str(mode))
+    return NotificationSettings(emails=cleaned, mode=str(mode), telegram_chat_ids=cleaned_chats)
 
 
 # --- field labels --------------------------------------------------------------------------------

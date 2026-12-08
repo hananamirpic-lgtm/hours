@@ -133,6 +133,10 @@ services:
       # and login (Amazon SES, port 587). The password is a secret, kept in .env or .env.prod only.
       SERVICE_SMTP_USERNAME: ${SERVICE_SMTP_USERNAME:-}
       SERVICE_SMTP_PASSWORD: ${SERVICE_SMTP_PASSWORD:-}
+      # Token of the Telegram bot that sends the new-ticket message to the chats set in the staff settings.
+      # Empty: Telegram is off. A secret, kept in .env or .env.prod only (it is part of the Telegram URL, so it
+      # is never logged).
+      SERVICE_TELEGRAM_BOT_TOKEN: ${SERVICE_TELEGRAM_BOT_TOKEN:-}
     ports:
       - "127.0.0.1:8000:8000"
     volumes:

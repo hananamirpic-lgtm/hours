@@ -375,6 +375,7 @@ the dev equivalents are in `docker-compose.yml` and `.env.example`).
 | `SERVICE_CLIENT_IP_HEADER` | `CloudFront-Viewer-Address` | Trusted only from a peer inside the CIDR list below. |
 | `SERVICE_TRUSTED_PROXY_CIDRS` | private ranges (see the file) | Caddy on the Docker network. |
 | `SERVICE_SMTP_USERNAME` / `SERVICE_SMTP_PASSWORD` | empty / empty | SES Mail Manager SMTP credentials (raw user name and password from the CSV, section 8) for the new-ticket e-mail to staff (12.13). Empty username: plain SMTP, as to MailHog. **Secrets**: the password is never logged and never in a response. |
+| `SERVICE_TELEGRAM_BOT_TOKEN` | empty | Token of the Telegram bot that sends the new-ticket message to the chats staff set (12.14). Empty: Telegram is off. **Secret**: part of the Telegram request URL, so it is never logged and never in a response. |
 
 A rate or lifetime value that is not a positive integer falls back to its default. The customer-token key
 is derived from `JWT_SECRET_KEY`; the only secret of the ticket system is the SMTP password of 12.13.
@@ -873,13 +874,52 @@ Set up once:
    the connection with STARTTLS and logs in. Then recreate the api: `docker compose ... --env-file
    infra/poc/.env.prod up -d --force-recreate api`.
 4. **Recipients**: an admin or operations admin sets the addresses and the mode (every new ticket, or urgent tickets only)
-   with `PUT /api/service/staff/notification-settings`, or on the Notifications screen once it exists.
+   with `PUT /api/service/staff/notification-settings` (the body also carries `telegram_chat_ids`, section 12.14; send `[]`
+   when none), or on the Notifications screen.
 
 Test: set one verified address in the settings, submit a ticket as a resident, and look in that mailbox. Locally the same
 works against MailHog (http://localhost:8025) with an empty `SERVICE_SMTP_USERNAME`. If nothing arrives, read the api log:
 `docker compose logs api | grep "new-ticket e-mail"`. The line gives the ticket number and the error class
 (`SMTPRecipientsRefused` is an unverified recipient or sender, `SMTPAuthenticationError` wrong credentials,
 `TimeoutError` or `OSError` the network), never an address or the description.
+
+### 12.14 Telegram message to staff for new tickets
+
+The same new-ticket notice that goes by e-mail (12.13) can also go to up to three Telegram chats: a group and/or
+individual chats. It uses the same mode setting (every new ticket, or urgent tickets only) and the same content: ticket
+number, urgent marker, settlement, apartment, category and the description cut to 500 characters, never the resident's
+name or phone number. A ticket that staff open for a resident sends nothing. Nothing is sent while no chat is entered or
+while the bot token is empty. Each chat is sent on its own, with one retry, after the ticket is saved; one failing chat never
+blocks the others or the ticket.
+
+Set up once:
+
+1. **Create the bot**: in Telegram open `@BotFather`, send `/newbot`, give it a name and a user name ending in `bot`. BotFather
+   answers with the token (`123456789:AA...`). The token is a secret: anyone who has it can send as the bot.
+2. **Add the bot to the chat**: for a group, add the bot as a member (group settings -> Add member). For a personal chat,
+   open the bot and press **Start**. A bot cannot write first to a person who never started it.
+3. **Read the chat id once**: send any message in the group (or to the bot). In a browser open
+   `https://api.telegram.org/bot<token>/getUpdates` with your token and find `"chat":{"id":...}`. A person's id is a
+   positive number (`123456789`); a group's id is negative (`-1001234567890`). If `result` is empty, send another message and
+   reload. Do not paste this URL anywhere else: it holds the token.
+4. **Token in the environment**: in `infra/poc/.env.prod` set `SERVICE_TELEGRAM_BOT_TOKEN=<token>` (no quotes, no spaces),
+   then recreate the api: `docker compose ... --env-file infra/poc/.env.prod up -d --force-recreate api`. The host must
+   be able to reach `api.telegram.org` on port 443 (the default outbound rule of the security group does).
+5. **Chat ids in the settings**: an admin or operations admin sets up to three chat ids, as text, together with the e-mail
+   addresses and the mode, with `PUT /api/service/staff/notification-settings` (`"telegram_chat_ids": ["-1001234567890"]`,
+   an empty list for none), or on the Notifications screen once it has the Telegram section. A chat id is a whole number,
+   with a minus sign for a group.
+
+Test: set one chat id, submit a ticket as a resident, and look in the chat. To check the bot alone, before any ticket:
+`curl -s "https://api.telegram.org/bot<token>/sendMessage" -d chat_id=<chat id> -d text=test` (run it by hand and do not
+keep the command in the shell history or a script). If nothing arrives, read the api log: `docker compose logs api | grep
+"new-ticket telegram"`. The line gives the ticket number and the error class only (`HTTPError` is a refusal by Telegram, such as
+a wrong token or a bot that is not in the chat, `URLError` or `TimeoutError` the network), and `skipped, no bot token set`
+or `bot token malformed` is the environment variable. The log never has the token, the URL, a chat id or the text.
+
+Token hygiene: the token is in `.env.prod` only. If it leaks (a screenshot, a pasted URL), send `/revoke` to `@BotFather`,
+put the new token in `.env.prod` and recreate the api.
+
 ---
 
 ## When the POC graduates to production

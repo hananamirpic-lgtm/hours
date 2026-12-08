@@ -755,6 +755,8 @@
     "invalid_notify_email": "Enter a valid e-mail address, for example name@example.com.",
     "too_many_notify_emails": "Enter at most 3 e-mail addresses.",
     "invalid_notify_mode": "Choose whether to send an e-mail for every new ticket or only for urgent tickets.",
+    "invalid_telegram_chat": "Enter a Telegram chat id: a whole number, for example 123456789 (a group id starts with a minus sign).",
+    "too_many_telegram_chats": "Enter at most 3 Telegram chats.",
     "service_unavailable": "The service is not available at the moment. Try again in a few moments.",
     "photo_storage_unavailable": "The photo could not be saved right now. Try again later."
   },
