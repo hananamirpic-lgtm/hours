@@ -186,6 +186,15 @@
   },
   "management": {
     "title": "Service ticket management",
+    "push": {
+      "label": "Browser alerts",
+      "on": "Browser alerts: On",
+      "off": "Browser alerts: Off",
+      "unsupported": "This browser cannot show alerts. Try a current version of Chrome, Edge, Firefox or Safari.",
+      "needsInstall": "On iPhone, add this site to the Home Screen first, then open it from there and turn alerts on.",
+      "notConfigured": "Browser alerts are not set up on the server.",
+      "denied": "Alerts are blocked for this site. Allow notifications in the site settings of the browser, then reload the page."
+    },
     "nav": {
       "label": "Service ticket navigation",
       "dashboard": "Dashboard",

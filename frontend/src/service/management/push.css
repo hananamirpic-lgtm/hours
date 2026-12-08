@@ -1,0 +1,13 @@
+/* The browser alerts control in the management top bar (task 30.34). The status line wraps under the button. */
+.shell__push {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--space) / 2) var(--space);
+  max-inline-size: 28rem;
+}
+
+.shell__push p {
+  margin: 0;
+  font-size: 0.875rem;
+}

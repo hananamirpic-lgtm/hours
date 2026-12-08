@@ -587,6 +587,23 @@ Common: A, C, D8, E, F, G (informative), H, I. Requirements R32.9 and R32.10 to 
 - [ ] **Errors.** Enter `not-an-address` and save: the message "Error: Enter a valid e-mail address, for example name@example.com." appears once under the group, is read at once, the filled inputs are announced as invalid and are described by the message, and focus moves to the first of them. Enter 4 different addresses: "Error: Enter at most 3 e-mail addresses." in the same way. The typed text stays. Enter `abc` in a Telegram chat and save: "Error: Enter a Telegram chat id: a whole number, for example 123456789 (a group id starts with a minus sign)." appears once under the Telegram group, the filled chat inputs are announced as invalid and described by the message, and focus moves to the first of them; 4 different ids give "Error: Enter at most 3 Telegram chats." in the same way (the screen has three inputs, so this one is checked by the API only). Typing in an input removes the message of its group. The message is not shown by colour alone (I), and a refusal of the whole form (server down) is read as an alert.
 - [ ] 200 % text size (F): the six inputs and the radio options stay readable and nothing overlaps or is cut; the form is one column at 320 px.
 
+
+### M13. Browser alerts toggle (management top bar, every staff role)
+
+Common: A, C, D8, E, F, G (informative), H, I. Requirements R32.16 to R32.21.
+
+- [ ] The control is in the top bar next to the language toggle for admin, operations_admin **and technician**. In a supported browser it is a button named "Browser alerts: Off" / "התראות בדפדפן: כבוי" or "Browser alerts: On" / "התראות בדפדפן: פעיל"; the screen reader announces it as a toggle button, pressed or not pressed (`aria-pressed`), and the state is not shown by colour alone (I).
+- [ ] Opening the page never shows a permission prompt. The prompt appears only after pressing the button. While the change is in progress the button is disabled.
+- [ ] Pressing it, allowing notifications and waiting: the button reads "On" and the browser keeps the subscription after a reload. Pressing it again reads "Off". The state is per browser: another browser or device of the same user starts "Off".
+- [ ] A failure (server refusal, no push service) is read as an alert next to the control and the button stays "Off". The text is the text of the error code (en and he).
+- [ ] **Denied.** After blocking notifications for the site, the control shows no button and a status line that says how to allow them again in the browser site settings and reload.
+- [ ] **Unsupported browser.** A status line says the browser cannot show alerts; there is no dead button.
+- [ ] **iPhone or iPad in Safari (not on the Home Screen).** A status line says to add the site to the Home Screen first. After adding it and opening it from the Home Screen the button appears.
+- [ ] **Server push not configured.** A disabled button "Browser alerts" with the line "Browser alerts are not set up on the server." read as its description.
+- [ ] A notification for an urgent ticket stays on screen until dismissed and its title starts with the urgent marker; a normal one uses the device sound and vibration. Pressing it opens (or focuses) the ticket page `/tickets/list/<n>`; if the page needs a sign-in, the sign-in screen is shown first.
+- [ ] The notification text never contains the resident's phone number, name or description (title, ticket number and city only).
+- [ ] 200 % text size (F) and 320 px width: the status line wraps under the button and nothing overlaps or is cut. The button has a target of at least 44 px (G7).
+
 ---
 
 ## 6. Management and portal: shared checks to repeat on every screen above
@@ -641,6 +658,7 @@ For quick reference, the matrix below shows which common procedures apply to whi
 | R28.3, R28.4, R28.7 branding header: logo alt text equals the company name, nothing rendered when unset, name as plain text | P4b, M11 |
 | R28.1, R28.2 Branding screen and logo upload | M11 |
 | R32.9 to R32.12 Notifications screen (addresses, Telegram chats, shared mode, errors at the group) | M12 |
+| R32.16 to R32.21 Browser alerts toggle, states and the notification (denied, unsupported, iPhone, not configured) | M13 |
 | R29.4, R29.5 Resolve form, parts selection dialog, `?resolve=1` from the list | M3r, M3p, M2 |
 | R13.12 to R13.15 staff cancel with a reason, and the resident sees the reason | M3c, P6 |
 | R29.6, R30.1 Replaceable parts and Settlements screens | M9, M10 |
@@ -762,6 +780,8 @@ Write **P** (pass), **F** (fail) or **N/A** with a reason in the notes column. P
 | M11 Branding | en | | n/a | | | | | n/a | | | | |
 | M12 Notifications | he | | n/a | | | | | n/a | | | | |
 | M12 Notifications | en | | n/a | | | | | n/a | | | | |
+| M13 Browser alerts | he | | n/a | | | | | n/a | | | | |
+| M13 Browser alerts | en | | n/a | | | | | n/a | | | | |
 
 ### 11.3 Cross-screen checks
 
