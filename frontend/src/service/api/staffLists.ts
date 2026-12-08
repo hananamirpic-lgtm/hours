@@ -173,16 +173,17 @@ export async function fetchBrandingLogo(signal?: AbortSignal): Promise<Blob | nu
 
 /**
  * `GET /staff/notification-settings`: the recipient addresses and the mode. With nothing stored the answer is
- * `{ notify_emails: [], notify_mode: 'all' }`. Configuration staff only.
+ * `{ notify_emails: [], notify_mode: 'all', telegram_chat_ids: [] }`. Configuration staff only.
  */
 export function getNotificationSettings(signal?: AbortSignal): Promise<NotificationSettings> {
   return listJson<NotificationSettings>('/notification-settings', signal ? { signal } : {});
 }
 
 /**
- * `PUT /staff/notification-settings`: replaces both values (both are required). The server trims, lower-cases
+ * `PUT /staff/notification-settings`: replaces all three values (all are required). The server trims, lower-cases
  * and de-duplicates the addresses and answers with what it stored. A 422 carries `fields` keyed `notify_emails`
- * (`invalid_notify_email`, `too_many_notify_emails`) and `notify_mode` (`invalid_notify_mode`).
+ * (`invalid_notify_email`, `too_many_notify_emails`) `notify_mode` (`invalid_notify_mode`) and `telegram_chat_ids` (`invalid_telegram_chat`,
+ * `too_many_telegram_chats`).
  */
 export function updateNotificationSettings(body: NotificationSettings): Promise<NotificationSettings> {
   return listJson<NotificationSettings>('/notification-settings', { method: 'PUT', json: body });

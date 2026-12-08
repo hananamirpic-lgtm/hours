@@ -57,4 +57,6 @@ export type NotifyMode = 'all' | 'urgent';
 export interface NotificationSettings {
   readonly notify_emails: readonly string[];
   readonly notify_mode: NotifyMode;
+  /** The 0 to 3 Telegram chat ids (strings; a group id is negative). Required on `PUT` (R32.10 to R32.12). */
+  readonly telegram_chat_ids: readonly string[];
 }

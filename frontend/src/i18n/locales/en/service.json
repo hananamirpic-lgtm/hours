@@ -651,14 +651,18 @@
       },
       "notifications": {
         "title": "Notifications",
-        "subtitle": "An e-mail to staff when a resident opens a new ticket.",
+        "subtitle": "An alert to staff when a resident opens a new ticket: e-mail, Telegram and browser alerts.",
         "emailsLegend": "E-mail addresses",
         "emailsHint": "Up to 3 addresses. Clear a field to remove its address.",
         "emailLabel": "E-mail address {{number}}",
-        "modeLegend": "Send an e-mail for",
+        "chatsLegend": "Telegram chats",
+        "chatsHint": "Up to 3 chats. Clear a field to remove its chat.",
+        "chatLabel": "Telegram chat {{number}}",
+        "chatsHelp": "Create a bot with BotFather, add it to the group, then enter the chat id here. A group id is a negative number, for example -1001234567890. Nothing is sent to Telegram while the bot token is not configured on the server, and this screen cannot show whether it is. The message never includes the resident's phone number or name.",
+        "modeLegend": "Send a notification for",
         "modeAll": "Every new ticket",
         "modeUrgent": "Urgent tickets only",
-        "help": "Nothing is sent while no address is entered. The residents' phone numbers and names are never included in the e-mail.",
+        "help": "This choice applies to e-mail, Telegram and browser alerts. Nothing is sent by e-mail while no address is entered. The residents' phone numbers and names are never included in the e-mail.",
         "saved": "The notification settings were saved.",
         "loadError": "Could not load the notification settings."
       }

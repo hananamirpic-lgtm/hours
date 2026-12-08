@@ -1,8 +1,8 @@
 // The Notifications screen of the Management_Interface (task 30.28; R32.1 to R32.3, R23.12). Config staff only:
 // `RequireConfigStaff` in the route tree keeps a technician from ever mounting it.
 //
-// Up to three recipient addresses and the mode of the e-mail sent when a resident opens a ticket. Save sends both
-// together, one request per press; the answer is what the server stored (trimmed, lower-cased, without
+// Up to three recipient addresses, up to three Telegram chat ids and the mode (every ticket or urgent only) shared by
+// e-mail, Telegram and browser alerts, for a ticket a resident opens. Save sends all three together, one request per press; the answer is what the server stored (trimmed, lower-cased, without
 // duplicates) and the form shows it. The query is not cached after the page closes and is not refetched on focus,
 // so the form always starts from the values the server holds. A refused save keeps the inputs as the user left
 // them, marks the failing part and moves focus to it.
@@ -16,6 +16,7 @@ import { SERVICE_NAMESPACE } from '../namespace';
 import {
   NO_NOTIFICATIONS_ERRORS,
   draftFromSettings,
+  draftWithChat,
   draftWithEmail,
   draftWithMode,
   notificationsBody,
@@ -86,6 +87,11 @@ function NotificationsEditor({ initial }: NotificationsEditorProps) {
         onEmailChange={(index, value) => {
           setDraft((previous) => draftWithEmail(previous, index, value));
           setErrors((previous) => withoutNotificationsError(previous, 'notify_emails'));
+          setNotice(null);
+        }}
+        onChatChange={(index, value) => {
+          setDraft((previous) => draftWithChat(previous, index, value));
+          setErrors((previous) => withoutNotificationsError(previous, 'telegram_chat_ids'));
           setNotice(null);
         }}
         onModeChange={(mode) => {

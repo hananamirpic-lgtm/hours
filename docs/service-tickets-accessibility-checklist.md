@@ -93,7 +93,7 @@ Portal screens are under `/service`. Management screens are under `/tickets`.
 | M9 | Settlements | `/tickets/settings/localities` | "System settings", "Settlements" / "ישובים". |
 | M10 | Replaceable parts | `/tickets/settings/parts` | "System settings", "Replaceable parts" / "חלקים להחלפה". |
 | M11 | Branding (with file upload) | `/tickets/settings/branding` | "System settings", "Branding" / "לוגו ושם החברה". |
-| M12 | Notifications (e-mail for new tickets) | `/tickets/settings/notifications` | "System settings", "Notifications" / "התראות במייל". |
+| M12 | Notifications (e-mail and Telegram for new tickets) | `/tickets/settings/notifications` | "System settings", "Notifications" / "התראות". |
 
 ---
 
@@ -574,17 +574,18 @@ Common: A, C, D8, E, F, G (informative), H, I. Requirements R28.1, R28.2.
 
 ### M12. Notifications (`/tickets/settings/notifications`)
 
-Common: A, C, D8, E, F, G (informative), H, I. Requirement R32.9.
+Common: A, C, D8, E, F, G (informative), H, I. Requirements R32.9 and R32.10 to R32.12 (Telegram chats).
 
-- [ ] Entry "Notifications" / "התראות במייל" under "System settings", for admin and operations_admin only. A technician sees no entry and the "not available" screen at the address.
-- [ ] `h1` "Notifications" / "התראות במייל". The page loads with the stored addresses in the first inputs and the stored mode chosen. "Loading…" is read while it loads, and a load error is read with a retry button.
+- [ ] Entry "Notifications" / "התראות" under "System settings", for admin and operations_admin only. A technician sees no entry and the "not available" screen at the address.
+- [ ] `h1` "Notifications" / "התראות". The page loads with the stored addresses and Telegram chat ids in the first inputs of their groups and the stored mode chosen. "Loading…" is read while it loads, and a load error is read with a retry button.
 - [ ] **Address group.** The three inputs are inside a group named "E-mail addresses" / "כתובות דוא״ל" (the screen reader reads the group name and its hint "Up to 3 addresses…" when focus enters it). Each input has a visible label read on focus: "E-mail address 1" to "E-mail address 3" / "כתובת דוא״ל 1" to "3". Each is announced as an e-mail edit field. The text is typed left to right in the Hebrew screen too, and an address is read letter by letter, not reordered (E).
 - [ ] The inputs do not offer saved browser addresses (autocomplete off), a phone keyboard shows the e-mail layout, and typing stops at 254 characters.
-- [ ] **Mode group.** The two options are a radio group named "Send an e-mail for" / "שליחת דוא״ל על", with the options "Every new ticket" / "כל קריאה חדשה" and "Urgent tickets only" / "קריאות דחופות בלבד". The arrow keys move between them, the chosen one is announced as selected, and the choice is not shown by colour alone (I). Each has a target of at least 44 px (G7).
-- [ ] The help line "Nothing is sent while no address is entered. The residents' phone numbers and names are never included in the e-mail." is read after the controls, and again as the description of the Save button.
-- [ ] **Saving.** One press sends one request: the button is disabled and reads "Saving…" / "שומר…" and a second press does nothing. Saving reads "The notification settings were saved." / "הגדרות ההתראות נשמרו." as a status message. An address typed in capitals or with spaces comes back trimmed and in lower case, and a repeated address shows once. Clearing all three inputs and saving is accepted (the e-mail is off).
-- [ ] **Errors.** Enter `not-an-address` and save: the message "Error: Enter a valid e-mail address, for example name@example.com." appears once under the group, is read at once, the filled inputs are announced as invalid and are described by the message, and focus moves to the first of them. Enter 4 different addresses: "Error: Enter at most 3 e-mail addresses." in the same way. The typed text stays. Typing in an input removes the message. The message is not shown by colour alone (I), and a refusal of the whole form (server down) is read as an alert.
-- [ ] 200 % text size (F): the three inputs and the radio options stay readable and nothing overlaps or is cut; the form is one column at 320 px.
+- [ ] **Telegram group.** Three inputs inside a group named "Telegram chats" / "צ׳אטים בטלגרם" (the screen reader reads the group name, its hint "Up to 3 chats…" and the help text when focus enters it). Each input has a visible label read on focus: "Telegram chat 1" to "Telegram chat 3" / "צ׳אט בטלגרם 1" to "3". The text is typed left to right in the Hebrew screen too, and a negative id such as -1001234567890 is read with its minus sign (E). The inputs do not offer saved entries (autocomplete off) and typing stops at 20 characters. The help text explains BotFather, adding the bot to the group, that a group id is a negative number, that nothing is sent while the bot token is not configured on the server, and that the message never includes the resident's phone number or name.
+- [ ] **Mode group (shared).** The two options are a radio group named "Send a notification for" / "שליחת התראה על" (one choice for e-mail, Telegram and browser alerts), with the options "Every new ticket" / "כל קריאה חדשה" and "Urgent tickets only" / "קריאות דחופות בלבד". The arrow keys move between them, the chosen one is announced as selected, and the choice is not shown by colour alone (I). Each has a target of at least 44 px (G7).
+- [ ] The help line "This choice applies to e-mail, Telegram and browser alerts. Nothing is sent by e-mail while no address is entered. The residents' phone numbers and names are never included in the e-mail." is read after the controls, and again as the description of the Save button.
+- [ ] **Saving.** One press sends one request: the button is disabled and reads "Saving…" / "שומר…" and a second press does nothing. Saving reads "The notification settings were saved." / "הגדרות ההתראות נשמרו." as a status message. An address typed in capitals or with spaces comes back trimmed and in lower case, and a repeated address shows once. Clearing all six inputs and saving is accepted (e-mail and Telegram are off). A chat id typed with spaces comes back trimmed.
+- [ ] **Errors.** Enter `not-an-address` and save: the message "Error: Enter a valid e-mail address, for example name@example.com." appears once under the group, is read at once, the filled inputs are announced as invalid and are described by the message, and focus moves to the first of them. Enter 4 different addresses: "Error: Enter at most 3 e-mail addresses." in the same way. The typed text stays. Enter `abc` in a Telegram chat and save: "Error: Enter a Telegram chat id: a whole number, for example 123456789 (a group id starts with a minus sign)." appears once under the Telegram group, the filled chat inputs are announced as invalid and described by the message, and focus moves to the first of them; 4 different ids give "Error: Enter at most 3 Telegram chats." in the same way (the screen has three inputs, so this one is checked by the API only). Typing in an input removes the message of its group. The message is not shown by colour alone (I), and a refusal of the whole form (server down) is read as an alert.
+- [ ] 200 % text size (F): the six inputs and the radio options stay readable and nothing overlaps or is cut; the form is one column at 320 px.
 
 ---
 
@@ -639,7 +640,7 @@ For quick reference, the matrix below shows which common procedures apply to whi
 | R23.15 30 s reload keeps focus, scroll, input; announce only changed status | D6, D7, P3, M1 |
 | R28.3, R28.4, R28.7 branding header: logo alt text equals the company name, nothing rendered when unset, name as plain text | P4b, M11 |
 | R28.1, R28.2 Branding screen and logo upload | M11 |
-| R32.9 Notifications screen (addresses, mode, errors at the group) | M12 |
+| R32.9 to R32.12 Notifications screen (addresses, Telegram chats, shared mode, errors at the group) | M12 |
 | R29.4, R29.5 Resolve form, parts selection dialog, `?resolve=1` from the list | M3r, M3p, M2 |
 | R13.12 to R13.15 staff cancel with a reason, and the resident sees the reason | M3c, P6 |
 | R29.6, R30.1 Replaceable parts and Settlements screens | M9, M10 |
