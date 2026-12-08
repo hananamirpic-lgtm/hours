@@ -16,6 +16,8 @@ from typing import Any, get_args
 
 import pytest
 from pydantic import BaseModel, ValidationError
+from service_push_support import ENDPOINT
+from service_push_support import keys as push_keys
 
 from app.service_tickets import schemas
 from app.service_tickets.models import (
@@ -620,6 +622,7 @@ def test_the_module_defines_exactly_these_models() -> None:
         "ReportTicketRow",
         "SettingsResponse",
         "NotificationSettingsResponse",
+        "PushConfigResponse",
         "StaffTicketDetail",
         "StaffTicketPage",
         "StaffTicketRow",
@@ -676,6 +679,8 @@ VALID_REQUESTS: dict[str, dict[str, Any]] = {
         "notify_mode": "all",
         "telegram_chat_ids": ["42"],
     },
+    "PushSubscribeRequest": {"endpoint": ENDPOINT, "keys": push_keys()},
+    "PushUnsubscribeRequest": {"endpoint": ENDPOINT},
 }
 
 
