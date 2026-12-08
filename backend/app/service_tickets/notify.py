@@ -31,6 +31,10 @@ plus one retry per chat, each chat independent. The bot token is part of the req
 token, a chat id and the text are never logged; a failure logs the ticket number and the exception class
 name only.
 
+Browser push (task 30.32): the same notice, under the same mode, also goes to the staff's browser push
+subscriptions. The sender is in `app.service_tickets.push`; this module only calls it from
+`send_with_app_settings` when `notice.push` is set.
+
 This module imports nothing from the Hours services (`app.services.email` included): the import-boundary test
 forbids it. It reads `app.core.config` only to build the real transport.
 """
@@ -50,6 +54,7 @@ from email.message import EmailMessage
 from typing import Protocol
 
 from app.core.config import Settings, get_settings
+from app.service_tickets import push
 from app.service_tickets.grammars import normalize_notify_email
 
 logger = logging.getLogger(__name__)
@@ -85,6 +90,9 @@ class NewTicketNotice:
     #: The Telegram chats of the same message (task 30.31); empty when none is set. Chat ids are secrets
     #: of the staff setup: they are never logged.
     telegram_chat_ids: tuple[str, ...] = ()
+    #: True when at least one browser push subscription exists (task 30.32), so the push is to be sent. The
+    #: subscriptions themselves are read by the sender, in its own session, never carried here.
+    push: bool = False
 
 
 class MailTransport(Protocol):
@@ -138,12 +146,16 @@ class SmtpTransport:
 
 
 def should_notify(
-    recipients: Sequence[str], mode: str, urgent: bool, telegram_chat_ids: Sequence[str] = ()
+    recipients: Sequence[str],
+    mode: str,
+    urgent: bool,
+    telegram_chat_ids: Sequence[str] = (),
+    push: bool = False,
 ) -> bool:
-    """True when at least one address or Telegram chat is set and the mode asks for this ticket: `all`, or
-    `urgent` for an urgent ticket. Any other mode value counts as `all`, the default. The mode is shared by
-    the e-mail and the Telegram message."""
-    if not recipients and not telegram_chat_ids:
+    """True when at least one address, Telegram chat or push subscription is set and the mode asks for this
+    ticket: `all`, or `urgent` for an urgent ticket. Any other mode value counts as `all`, the default. The
+    mode is shared by the e-mail, the Telegram message and the browser push."""
+    if not recipients and not telegram_chat_ids and not push:
         return False
     return urgent if mode == MODE_URGENT else True
 
@@ -420,9 +432,12 @@ def _send_telegram_with_app_settings(notice: NewTicketNotice) -> None:
 
 def send_with_app_settings(notice: NewTicketNotice) -> None:
     """The sender the application uses, on the background thread: the e-mail when an address is set, then
-    the Telegram message when a chat is set. The two are independent, and the settings (SMTP values, bot
-    token) are read now from `app.core.config`. Never raises."""
+    the Telegram message when a chat is set, then the browser push when a subscription exists. The three are
+    independent, and the settings (SMTP values, bot token, VAPID keys) are read now from `app.core.config`.
+    Never raises."""
     if notice.recipients:
         _send_email_with_app_settings(notice)
     if notice.telegram_chat_ids:
         _send_telegram_with_app_settings(notice)
+    if notice.push:
+        push.send_push_with_app_settings(notice)

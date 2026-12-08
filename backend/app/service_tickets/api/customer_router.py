@@ -65,7 +65,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import FormData, UploadFile
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app.service_tickets import notify
+from app.service_tickets import notify, push
 from app.service_tickets.api import limits
 from app.service_tickets.api.deps import (
     CustomerPrincipal,
@@ -630,8 +630,9 @@ def _draft_notice(
     (no address set, or mode `urgent` for a ticket that is not urgent). Plain values only: no phone number,
     no customer name, no ORM object."""
     settings = config_admin.get_notification_settings(session)
+    has_push = push.has_subscriptions(session)
     if not notify.should_notify(
-        settings.emails, settings.mode, clean.urgent, settings.telegram_chat_ids
+        settings.emails, settings.mode, clean.urgent, settings.telegram_chat_ids, has_push
     ):
         return None
     category = next((c for c in form.categories if c.id == clean.category_id), None)
@@ -645,6 +646,7 @@ def _draft_notice(
         description=clean.description,
         recipients=settings.emails,
         telegram_chat_ids=settings.telegram_chat_ids,
+        push=has_push,
     )
 
 

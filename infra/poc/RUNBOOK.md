@@ -376,6 +376,7 @@ the dev equivalents are in `docker-compose.yml` and `.env.example`).
 | `SERVICE_TRUSTED_PROXY_CIDRS` | private ranges (see the file) | Caddy on the Docker network. |
 | `SERVICE_SMTP_USERNAME` / `SERVICE_SMTP_PASSWORD` | empty / empty | SES Mail Manager SMTP credentials (raw user name and password from the CSV, section 8) for the new-ticket e-mail to staff (12.13). Empty username: plain SMTP, as to MailHog. **Secrets**: the password is never logged and never in a response. |
 | `SERVICE_TELEGRAM_BOT_TOKEN` | empty | Token of the Telegram bot that sends the new-ticket message to the chats staff set (12.14). Empty: Telegram is off. **Secret**: part of the Telegram request URL, so it is never logged and never in a response. |
+| `SERVICE_VAPID_PRIVATE_KEY` / `SERVICE_VAPID_PUBLIC_KEY` / `SERVICE_VAPID_SUBJECT` | empty / empty / empty | VAPID key pair and contact of the browser push for new tickets (12.15). Push is off while either key is empty, the subject is not a `mailto:` address or an `https:` URL, or the public key is not the private key's. **Secret**: the private key is never logged and never in a response. |
 
 A rate or lifetime value that is not a positive integer falls back to its default. The customer-token key
 is derived from `JWT_SECRET_KEY`; the only secret of the ticket system is the SMTP password of 12.13.
@@ -919,6 +920,54 @@ or `bot token malformed` is the environment variable. The log never has the toke
 
 Token hygiene: the token is in `.env.prod` only. If it leaks (a screenshot, a pasted URL), send `/revoke` to `@BotFather`,
 put the new token in `.env.prod` and recreate the api.
+
+### 12.15 Browser push for new tickets
+
+The same new-ticket notice (12.13, 12.14) can also pop up in the browser of every staff member who turned on **Browser
+alerts** (technicians included). It uses the same mode setting (every new ticket, or urgent tickets only). The push has the
+ticket number, an urgent marker, category, settlement and apartment, and a link to the ticket; it never has the resident's
+name, phone number or description. A ticket that staff open for a resident sends nothing. Each browser is sent on its own,
+after the ticket is saved; a browser that is gone (the push service answers 404 or 410) is forgotten, and one failing
+browser never blocks the others or the ticket.
+
+The Browser alerts control in the management screens arrives with task 30.34. Until then the server side can be set up
+and checked, but no browser can register.
+
+Set up once:
+
+1. **Rebuild and redeploy.** This release adds the Python package `pywebpush` (pure Python; it resolves with the pinned
+   `cryptography`). The api image must be rebuilt and pushed as in Phase 2, then `./infra/poc/scripts/deploy.sh vX.Y.Z`
+   (12.6). The deploy also applies migration `0017_push_subscriptions`, which creates one new table and touches nothing else.
+2. **Generate the key pair**, once, on the box:
+   `docker compose -f docker-compose.yml -f infra/poc/docker-compose.prod.yml --env-file infra/poc/.env.prod exec api python -m app.service_tickets.maintenance gen-vapid-keys`.
+   It prints three lines and says again that the private key is a secret. The pair is shown once and stored nowhere. Do not
+   run it in a terminal whose output is recorded.
+3. **Put them in `infra/poc/.env.prod`** (no quotes, no spaces): `SERVICE_VAPID_PUBLIC_KEY=...`,
+   `SERVICE_VAPID_PRIVATE_KEY=...` and `SERVICE_VAPID_SUBJECT=mailto:you@your-domain` (or an `https:` URL of yours; the push
+   services use it to contact you if the server misbehaves). Then recreate the api:
+   `docker compose ... --env-file infra/poc/.env.prod up -d --force-recreate api`.
+4. **Check it is on**: log in as staff and open `https://<your domain>/api/service/staff/push/config` with the staff token
+   (or look at the Browser alerts control once it exists). `{"enabled": true, "public_key": "..."}` is on. `{"enabled": false,
+   "public_key": ""}` means one of: a key is empty, the subject is not a `mailto:` or `https:` value, or the public key is not
+   the one made with that private key (copy all three from the same command output).
+
+Keep the pair. If you generate a new pair, every browser that registered with the old public key has to turn Browser alerts
+off and on again, because a subscription belongs to the key it was made with. If the private key leaks, generate a new pair,
+replace all three values and recreate the api; the old subscriptions stop working and staff register again.
+
+**Browsers and iPhones.** Browser push needs HTTPS, which CloudFront gives (it does not work on plain `http://` except
+`localhost`). Chrome, Edge and Firefox on a computer or Android work from the browser tab. On an iPhone or iPad (iOS or iPadOS
+16.4 or later) it works **only in the installed web app**: open the site in Safari, Share, **Add to Home Screen**, open it from
+the new icon, and turn Browser alerts on there. In an ordinary Safari tab the button cannot register. Allow notifications
+when the phone asks; if you tapped "Don't allow", change it in the phone's Settings for that app. A phone in Focus or Do Not
+Disturb mode shows the push silently.
+
+Test: with one browser registered, submit a ticket as a resident (mode `all`) and watch for the notification. If nothing
+arrives, read the api log: `docker compose logs api | grep "new-ticket push"`. The lines give the ticket number and the error
+class only: `skipped, push is not configured` is the three variables (step 4); `failed ... error=WebPushException` is a refusal
+by the push service (a key pair that does not match the subscription, or the subject); `failed ... error=Timeout` or
+`ConnectionError` is the network from the box to the push service (outbound port 443 must be open); `removed N expired
+subscription(s)` is normal housekeeping. The log never has an endpoint, a key or the message.
 
 ---
 

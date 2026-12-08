@@ -108,6 +108,10 @@ CODE_INVALID_NOTIFY_MODE = "invalid_notify_mode"
 CODE_INVALID_TELEGRAM_CHAT = "invalid_telegram_chat"
 CODE_TOO_MANY_TELEGRAM_CHATS = "too_many_telegram_chats"
 
+# --- Browser push, task 30.32, requirement 32
+CODE_INVALID_PUSH_SUBSCRIPTION = "invalid_push_subscription"
+CODE_PUSH_NOT_ENABLED = "push_not_enabled"
+
 # --- Server
 CODE_SERVICE_UNAVAILABLE = "service_unavailable"
 CODE_PHOTO_STORAGE_UNAVAILABLE = "photo_storage_unavailable"
@@ -202,6 +206,9 @@ ERROR_CODES: tuple[str, ...] = (
     # Telegram chat settings
     CODE_INVALID_TELEGRAM_CHAT,
     CODE_TOO_MANY_TELEGRAM_CHATS,
+    # Browser push
+    CODE_INVALID_PUSH_SUBSCRIPTION,
+    CODE_PUSH_NOT_ENABLED,
     # Server
     CODE_SERVICE_UNAVAILABLE,
     CODE_PHOTO_STORAGE_UNAVAILABLE,

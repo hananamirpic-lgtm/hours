@@ -260,6 +260,25 @@ class NotificationSettingsRequest(_Request):
     telegram_chat_ids: Any = None
 
 
+class PushSubscribeRequest(_Request):
+    """`POST /staff/push/subscribe` (task 30.32): the subscription a browser's push manager returned,
+    `{endpoint, keys: {p256dh, auth}}` (the shape of `PushSubscription.toJSON()`).
+
+    The values are `Any` and default to `None`, so a missing or malformed value reaches `push.validate_*`
+    and gets `invalid_push_subscription` under its field (`endpoint` or `keys`). The owner is never in the
+    body: it is the signed-in staff member.
+    """
+
+    endpoint: Any = None
+    keys: Any = None
+
+
+class PushUnsubscribeRequest(_Request):
+    """`POST /staff/push/unsubscribe` (task 30.32): the endpoint to remove. Only the caller's own goes."""
+
+    endpoint: Any = None
+
+
 # --- shared small models
 
 
@@ -621,6 +640,14 @@ class SettingsResponse(_Response):
     """`GET` and `PUT /staff/settings`."""
 
     settings: FormSettings
+
+
+class PushConfigResponse(_Response):
+    """`GET /staff/push/config` (task 30.32): whether browser push is on, and the public VAPID key a browser
+    needs as `applicationServerKey`. `public_key` is the empty string while push is off. No secret."""
+
+    enabled: bool
+    public_key: str
 
 
 class NumberWarning(_Response):

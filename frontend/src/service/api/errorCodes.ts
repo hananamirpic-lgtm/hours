@@ -87,6 +87,9 @@ export const ERROR_CODES = [
   // Telegram chat settings
   'invalid_telegram_chat',
   'too_many_telegram_chats',
+  // Browser push
+  'invalid_push_subscription',
+  'push_not_enabled',
   // Server
   'service_unavailable',
   'photo_storage_unavailable',

@@ -47,7 +47,7 @@ from auth_support import DEFAULT_PASSWORD
 SIGN_IN_USERNAME = "corpus.signin"
 CODE_SERVICE_UNAVAILABLE = "service_unavailable"
 
-#: Every `svc_` table a database at head holds: seven from migration 0011 and four from 0013.
+#: Every `svc_` table a database at head holds: seven from migration 0011, four from 0013 and one from 0017.
 SERVICE_TABLES: frozenset[str] = frozenset(
     {
         "svc_customers",
@@ -61,6 +61,7 @@ SERVICE_TABLES: frozenset[str] = frozenset(
         "svc_parts",
         "svc_ticket_parts",
         "svc_branding",
+        "svc_push_subscriptions",
     }
 )
 

@@ -36,6 +36,11 @@ dependencies = [
     # decodes JPEG, PNG and WebP uploads with it; `qrcode[pil]` and `weasyprint` only require
     # `pillow>=9.1.0`, so this pin is compatible with both.
     "pillow==12.3.0",
+    # Browser push for new tickets (task 30.32, Requirement 32). Pure Python; its dependencies (py-vapid,
+    # http-ece) are pure Python and use the `cryptography` pinned above. The range stays below 2.4 because
+    # pywebpush 2.4 and later require cryptography 47, and 2.3.x works with the 44.0.0 pin (pip then picks
+    # a py-vapid that accepts it; resolved: pywebpush 2.3.0, py-vapid 1.9.2, http-ece 1.2.1).
+    "pywebpush>=2.3.0,<2.4",
 
     # Scheduled jobs (Requirement 14). APScheduler runs the daily and weekly notification jobs in the
     # API process for milestone 1 (design "Background work: APScheduler in milestone 1"); the cloud

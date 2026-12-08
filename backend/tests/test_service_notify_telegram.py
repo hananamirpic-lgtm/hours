@@ -25,7 +25,9 @@ from app.service_tickets.grammars import normalize_telegram_chat_id
 TOKEN = "123456789:AAEhBP0av28X-Secret_Token_Value1234567"
 CHAT_A = "-1001234567890"
 CHAT_B = "555000111"
-CHAT_C = "42"
+# Long on purpose: the log text is searched for each chat id, and a short one (`42`) matches the line number
+# of a log call in notify.py (`notify.py:421`) whenever that file changes.
+CHAT_C = "4242424242"
 LOGGER = notify.__name__
 
 

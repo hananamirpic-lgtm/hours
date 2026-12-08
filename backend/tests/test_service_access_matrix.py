@@ -68,6 +68,9 @@ import jwt
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from service_push_support import ENDPOINT as PUSH_ENDPOINT
+from service_push_support import body as push_body
+from service_push_support import config as push_config
 from sqlalchemy import Engine, create_engine, event, select, text, update
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -86,7 +89,7 @@ from app.core.security import create_access_token, create_refresh_token, hash_pa
 from app.db.base import Base
 from app.db.session import get_db
 from app.models.user import User, UserRole
-from app.service_tickets.api import customer_router
+from app.service_tickets.api import customer_router, staff_router
 from app.service_tickets.config import ServiceConfig
 from app.service_tickets.customer_token import decode_customer_token, mint_customer_token
 from app.service_tickets.models import (
@@ -104,6 +107,8 @@ from app.service_tickets.models import (
 )
 from app.service_tickets.mount import mount
 from app.service_tickets.photo_store import get_photo_store
+
+PUSH_CONFIG = push_config()
 
 SERVICE = "/api/service"
 LONG_AGO = datetime(2025, 1, 1, 12, 0, tzinfo=UTC)
@@ -495,6 +500,10 @@ PROBES: tuple[Probe, ...] = (
     Probe("GET", "/staff/reports", TICKET_STAFF, 200),
     Probe("GET", "/staff/reports/export", TICKET_STAFF, 200),
     Probe("GET", "/staff/categories", TICKET_STAFF, 200),
+    # --- ticket staff: browser push (task 30.32), every role including the technician
+    Probe("GET", "/staff/push/config", TICKET_STAFF, 200),
+    Probe("POST", "/staff/push/subscribe", TICKET_STAFF, 204, json=push_body()),
+    Probe("POST", "/staff/push/unsubscribe", TICKET_STAFF, 204, json={"endpoint": PUSH_ENDPOINT}),
     # --- configuration staff
     Probe("POST", "/staff/categories", CONFIG_STAFF, 201, json={"name_he": "קירות", "name_en": "Walls"}),
     Probe("PUT", "/staff/categories/{category_id}", CONFIG_STAFF, 200, json=_PLAIN),
@@ -766,6 +775,7 @@ class World:
         app.dependency_overrides[customer_router.get_ticket_allocator] = lambda: self.numbers
         app.dependency_overrides[get_photo_store] = lambda: self.photos
         app.dependency_overrides[customer_router.get_service_config] = lambda: config
+        app.dependency_overrides[staff_router.get_push_config] = lambda: PUSH_CONFIG
         self.client = TestClient(app, raise_server_exceptions=False)
 
     def _request_session(self) -> Iterator[Session]:
@@ -1231,11 +1241,15 @@ _BCRYPT = re.compile(r"\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}")
 #: one (`locality_id`, added by migration 0013, comes after it).
 _OPENED_BY_JSON = re.compile(r'("opened_by_username"\s*:\s*)"(?:admin|operations_admin)"')
 _OPENED_BY_ROW = re.compile(r"(, )'(?:admin|operations_admin)'((?:, (?:None|'<id>'))?\)$)")
+#: Likewise the owner of a push subscription (task 30.32): the row starts `(id, username, role, ...)`, and
+#: both the username and the role of the two test staff members differ by design.
+_PUSH_OWNER_ROW = re.compile(r"^\('<id>', '(?:admin|operations_admin)', '(?:admin|operations_admin)', ")
 
 
 def _masked(text_value: str) -> str:
     """Generated ids, clock times and salted hashes differ between two runs by nature; the rest must not."""
     text_value = _BCRYPT.sub("<hash>", _TIME.sub("<time>", _UUID.sub("<id>", text_value)))
+    text_value = _PUSH_OWNER_ROW.sub("('<id>', '<staff>', '<staff>', ", text_value)
     return _OPENED_BY_ROW.sub(r"\1'<staff>'\2", _OPENED_BY_JSON.sub(r'\1"<staff>"', text_value))
 
 

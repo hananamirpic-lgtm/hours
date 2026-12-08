@@ -63,6 +63,7 @@ LISTS_REVISION = "0013_service_lists_branding"
 KIND_REVISION = "0014_history_entry_kind"
 NOTIFY_REVISION = "0015_notify_settings"
 TELEGRAM_REVISION = "0016_telegram_chats"
+PUSH_REVISION = "0017_push_subscriptions"
 OPENED_BY_COLUMN = "opened_by_username"
 LOCALITY_COLUMN = "locality_id"
 SVC_PREFIX = "svc_"
@@ -84,8 +85,13 @@ SVC_SEQUENCES_0011 = {"svc_ticket_number_seq", "svc_categories_seq_seq", "svc_si
 SVC_TABLES_0013 = {"svc_localities", "svc_parts", "svc_ticket_parts", "svc_branding"}
 SVC_SEQUENCES_0013 = {"svc_localities_seq_seq", "svc_parts_seq_seq"}
 
-# The closed sets at head.
+# What migration 0017 adds: one table, with no sequence (its key is a uuid).
+SVC_TABLES_0017 = {"svc_push_subscriptions"}
+
+# The closed sets. `SVC_TABLES` is the set of every revision from 0013 to 0016 (the older revision tests use
+# it); `SVC_TABLES_HEAD` is the set at head, 0017 included.
 SVC_TABLES = SVC_TABLES_0011 | SVC_TABLES_0013
+SVC_TABLES_HEAD = SVC_TABLES | SVC_TABLES_0017
 SVC_SEQUENCES = SVC_SEQUENCES_0011 | SVC_SEQUENCES_0013
 
 # Requirement 19.14, in the design's order. Written out here, not imported from the migration, so a
@@ -944,7 +950,7 @@ def _is_documented_uuid_default_omission(diff: Any) -> bool:
 
 def test_models_and_schema_agree_for_the_service_tables(migrated_engine: Engine) -> None:
     """Autogenerate proposes nothing for any `svc_` table: models and migration say the same thing."""
-    assert {name for name in Base.metadata.tables if name.startswith(SVC_PREFIX)} == SVC_TABLES
+    assert {name for name in Base.metadata.tables if name.startswith(SVC_PREFIX)} == SVC_TABLES_HEAD
 
     with migrated_engine.connect() as connection:
         context = MigrationContext.configure(
@@ -963,6 +969,7 @@ def test_models_and_schema_agree_for_the_service_tables(migrated_engine: Engine)
         "svc_history_entries",
         "svc_localities",
         "svc_parts",
+        "svc_push_subscriptions",
         "svc_tickets",
     ]
 
@@ -972,7 +979,7 @@ def test_the_application_role_holds_the_designed_grants(migrated_engine: Engine)
     with migrated_engine.connect() as connection:
         tables = {row[0] for row in _rows(connection, _SERVICE_RELATIONS_SQL, kind="r")}
         sequences = {row[0] for row in _rows(connection, _SERVICE_RELATIONS_SQL, kind="S")}
-        assert tables == SVC_TABLES
+        assert tables == SVC_TABLES_HEAD
         assert sequences == SVC_SEQUENCES
 
         missing: list[str] = []
@@ -1034,11 +1041,12 @@ def _ticket_columns(connection: sa.Connection) -> list[tuple[Any, ...]]:
     )
 
 
-def test_the_migration_chain_runs_from_0010_through_0011_to_0013_to_0016(scratch: Scratch) -> None:
-    """The head is 0016 on 0015 on 0014 on 0013 on 0012 on 0011 on 0010; a fresh upgrade lands on it."""
+def test_the_migration_chain_runs_from_0010_through_0011_to_0013_to_0017(scratch: Scratch) -> None:
+    """The head is 0017 on 0016, 0015, 0014, 0013, 0012, 0011 and 0010; a fresh upgrade ends on it."""
     script = ScriptDirectory.from_config(scratch.config)
-    assert script.get_heads() == [TELEGRAM_REVISION]
+    assert script.get_heads() == [PUSH_REVISION]
     for revision_id, parent in (
+        (PUSH_REVISION, TELEGRAM_REVISION),
         (TELEGRAM_REVISION, NOTIFY_REVISION),
         (NOTIFY_REVISION, KIND_REVISION),
         (KIND_REVISION, LISTS_REVISION),
@@ -1052,7 +1060,7 @@ def test_the_migration_chain_runs_from_0010_through_0011_to_0013_to_0016(scratch
 
     command.upgrade(scratch.config, "head")
     with scratch.engine.connect() as connection:
-        assert _version(connection) == TELEGRAM_REVISION
+        assert _version(connection) == PUSH_REVISION
 
 
 def test_upgrade_adds_only_a_nullable_text_column_and_keeps_the_tickets(hours_database: Scratch) -> None:
@@ -1832,4 +1840,159 @@ def test_a_rerun_of_0016_keeps_the_chats_already_stored(hours_database: Scratch)
         assert _version(connection) == TELEGRAM_REVISION
         assert _rows(connection, "SELECT telegram_chat_ids FROM svc_settings") == [("-1001234567890,42",)]
         assert _service_snapshots(connection, SVC_TABLES) == snapshots_before
+        assert _inventory(connection) == inventory_before
+
+
+# --------------------------------------------------------------- 0017: the browser push subscriptions
+
+_PUSH_TABLE = "svc_push_subscriptions"
+_INSERT_SUBSCRIPTION = (
+    "INSERT INTO svc_push_subscriptions (username, role, endpoint, p256dh, auth) "
+    "VALUES (:username, :role, :endpoint, :p256dh, :auth)"
+)
+
+
+def _subscription(**overrides: Any) -> dict[str, Any]:
+    values: dict[str, Any] = {
+        "username": "dana",
+        "role": "technician",
+        "endpoint": "https://fcm.googleapis.com/fcm/send/abc",
+        "p256dh": "k" * 87,
+        "auth": "a" * 22,
+    }
+    values.update(overrides)
+    return values
+
+
+def test_upgrade_to_0017_adds_only_the_push_table_and_keeps_every_row(hours_database: Scratch) -> None:
+    """Task 30.32: one new table and its index; every Hours and `svc_` table is byte for byte as it was."""
+    command.upgrade(hours_database.config, TELEGRAM_REVISION)
+    with hours_database.engine.begin() as connection:
+        _insert_customer_and_ticket(connection)
+        connection.execute(sa.text(_SET_NOTIFY))
+        connection.execute(sa.text(_SET_CHATS))
+    with hours_database.engine.connect() as connection:
+        tables = _existing_tables(connection)
+        hours_tables = [name for name in tables if not name.startswith(SVC_PREFIX)]
+        hours_before = _hours_snapshot(connection, hours_tables)
+        snapshots_before = _service_snapshots(connection, SVC_TABLES)
+    assert _PUSH_TABLE not in tables
+
+    command.upgrade(hours_database.config, PUSH_REVISION)
+
+    with hours_database.engine.connect() as connection:
+        assert _version(connection) == PUSH_REVISION
+        assert set(_existing_tables(connection)) == set(tables) | SVC_TABLES_0017
+        assert _service_snapshots(connection, SVC_TABLES) == snapshots_before
+        assert _table_columns(connection, _PUSH_TABLE) == [
+            ("id", "uuid", "NO", "gen_random_uuid()"),
+            ("username", "text", "NO", None),
+            ("role", "text", "NO", None),
+            ("endpoint", "text", "NO", None),
+            ("p256dh", "text", "NO", None),
+            ("auth", "text", "NO", None),
+            ("user_agent", "text", "NO", "''::text"),
+            ("created_at", "timestamp with time zone", "NO", "now()"),
+            ("last_success_at", "timestamp with time zone", "YES", None),
+        ]
+        assert _scalar(connection, f"SELECT count(*) FROM {_PUSH_TABLE}") == 0
+        hours_after = _hours_snapshot(connection, hours_tables)
+    _assert_hours_unchanged(hours_before, hours_after, "upgrade 0016 to 0017")
+
+
+def test_the_push_table_enforces_its_rules(scratch: Scratch) -> None:
+    command.upgrade(scratch.config, "head")
+    with scratch.engine.begin() as connection:
+        connection.execute(sa.text(_INSERT_SUBSCRIPTION), _subscription())
+    # A second row with the same endpoint, an empty or over-long field, and a missing one are all refused.
+    refused = [
+        _subscription(),  # the endpoint is unique
+        _subscription(endpoint="e" * 513),
+        _subscription(endpoint=""),
+        _subscription(username=""),
+        _subscription(username="u" * 151),
+        _subscription(role=""),
+        _subscription(p256dh="k" * 129, endpoint="https://fcm.googleapis.com/2"),
+        _subscription(auth="a" * 65, endpoint="https://fcm.googleapis.com/3"),
+        _subscription(auth="", endpoint="https://fcm.googleapis.com/4"),
+    ]
+    for values in refused:
+        _integrity_failure(scratch.engine, _INSERT_SUBSCRIPTION, **values)
+    _integrity_failure(
+        scratch.engine,
+        "INSERT INTO svc_push_subscriptions (username, role, endpoint, p256dh, auth, user_agent) "
+        "VALUES ('x', 'admin', 'https://fcm.googleapis.com/5', 'k', 'a', :agent)",
+        agent="u" * 201,
+    )
+    _integrity_failure(
+        scratch.engine,
+        "INSERT INTO svc_push_subscriptions (username, role, endpoint, p256dh, auth) "
+        "VALUES (NULL, 'admin', 'https://fcm.googleapis.com/6', 'k', 'a')",
+    )
+    with scratch.engine.begin() as connection:
+        connection.execute(
+            sa.text(_INSERT_SUBSCRIPTION),
+            _subscription(endpoint="e" * 512, username="u" * 150, p256dh="k" * 128, auth="a" * 64),
+        )
+        assert _scalar(connection, f"SELECT count(*) FROM {_PUSH_TABLE}") == 2
+        assert _scalar(connection, f"SELECT user_agent FROM {_PUSH_TABLE} LIMIT 1") == ""
+
+
+def test_the_application_role_may_use_the_push_table(scratch: Scratch) -> None:
+    command.upgrade(scratch.config, "head")
+    with scratch.engine.connect() as connection:
+        for privilege in ("SELECT", "INSERT", "UPDATE", "DELETE"):
+            assert _scalar(
+                connection, "SELECT has_table_privilege('hours_app', :t, :p)", t=_PUSH_TABLE, p=privilege
+            ), privilege
+
+
+def test_downgrade_to_0016_removes_only_the_push_table(hours_database: Scratch) -> None:
+    """The table and its subscriptions go; every other object is as it was at 0016."""
+    command.upgrade(hours_database.config, TELEGRAM_REVISION)
+    with hours_database.engine.begin() as connection:
+        _insert_customer_and_ticket(connection)
+        connection.execute(sa.text(_SET_NOTIFY))
+        connection.execute(sa.text(_SET_CHATS))
+    with hours_database.engine.connect() as connection:
+        tables = _existing_tables(connection)
+        hours_tables = [name for name in tables if not name.startswith(SVC_PREFIX)]
+        hours_before = _hours_snapshot(connection, hours_tables)
+        snapshots_before = _service_snapshots(connection, SVC_TABLES)
+        service_before = _service_state(connection)
+        inventory_before = _inventory(connection)
+
+    command.upgrade(hours_database.config, PUSH_REVISION)
+    with hours_database.engine.begin() as connection:
+        connection.execute(sa.text(_INSERT_SUBSCRIPTION), _subscription())
+    command.downgrade(hours_database.config, TELEGRAM_REVISION)
+
+    with hours_database.engine.connect() as connection:
+        assert _version(connection) == TELEGRAM_REVISION
+        assert _existing_tables(connection) == tables
+        assert _service_snapshots(connection, SVC_TABLES) == snapshots_before
+        assert _service_state(connection) == service_before
+        assert _scalar(connection, "SELECT count(*) FROM svc_tickets") == 1
+        hours_after = _hours_snapshot(connection, hours_tables)
+        inventory_after = _inventory(connection)
+
+    _assert_hours_unchanged(hours_before, hours_after, "downgrade 0017 to 0016")
+    assert inventory_after == inventory_before
+
+
+def test_a_rerun_of_0017_keeps_the_subscriptions_already_stored(hours_database: Scratch) -> None:
+    """Deploy-order safety: a restored 0017-era database with an older version upgrades and keeps its rows."""
+    command.upgrade(hours_database.config, PUSH_REVISION)
+    with hours_database.engine.begin() as connection:
+        connection.execute(sa.text(_INSERT_SUBSCRIPTION), _subscription())
+    with hours_database.engine.connect() as connection:
+        rows_before = _rows(connection, f"SELECT id, username, endpoint FROM {_PUSH_TABLE}")
+        inventory_before = _inventory(connection)
+
+    command.stamp(hours_database.config, TELEGRAM_REVISION)
+    command.upgrade(hours_database.config, PUSH_REVISION)
+
+    with hours_database.engine.connect() as connection:
+        assert _version(connection) == PUSH_REVISION
+        assert _rows(connection, f"SELECT id, username, endpoint FROM {_PUSH_TABLE}") == rows_before
         assert _inventory(connection) == inventory_before

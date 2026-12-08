@@ -137,6 +137,13 @@ services:
       # Empty: Telegram is off. A secret, kept in .env or .env.prod only (it is part of the Telegram URL, so it
       # is never logged).
       SERVICE_TELEGRAM_BOT_TOKEN: ${SERVICE_TELEGRAM_BOT_TOKEN:-}
+      # Browser push for new tickets (task 30.32). The VAPID key pair identifies this server to the push services;
+      # push is off while the private or the public key is empty. The private key is a secret, kept in .env or
+      # .env.prod only. Make a pair with `python -m app.service_tickets.maintenance gen-vapid-keys`. The subject
+      # is a mailto: address or an https: URL.
+      SERVICE_VAPID_PRIVATE_KEY: ${SERVICE_VAPID_PRIVATE_KEY:-}
+      SERVICE_VAPID_PUBLIC_KEY: ${SERVICE_VAPID_PUBLIC_KEY:-}
+      SERVICE_VAPID_SUBJECT: ${SERVICE_VAPID_SUBJECT:-}
     ports:
       - "127.0.0.1:8000:8000"
     volumes:

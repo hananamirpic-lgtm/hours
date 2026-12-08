@@ -32,7 +32,7 @@ from contextlib import contextmanager
 from http import HTTPStatus
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from pydantic import BaseModel, ConfigDict
 from python_multipart.exceptions import FormParserError
 from sqlalchemy import select
@@ -40,6 +40,8 @@ from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.api.deps import SettingsDep
+from app.service_tickets import push
 from app.service_tickets.api import branding_form
 from app.service_tickets.api.customer_router import (
     FileParts,
@@ -87,6 +89,7 @@ from app.service_tickets.error_codes import (
     CODE_INVALID_PART_NAME_EN,
     CODE_INVALID_PART_NAME_HE,
     CODE_INVALID_PHONE,
+    CODE_INVALID_PUSH_SUBSCRIPTION,
     CODE_INVALID_SETTLEMENT,
     CODE_INVALID_SETTLEMENT_NAME_EN,
     CODE_INVALID_SETTLEMENT_NAME_HE,
@@ -99,6 +102,7 @@ from app.service_tickets.error_codes import (
     CODE_PART_NOT_FOUND,
     CODE_PART_REQUIRED,
     CODE_PHONE_ALREADY_REGISTERED,
+    CODE_PUSH_NOT_ENABLED,
     CODE_RESOLUTION_REQUIRED,
     CODE_SETTLEMENT_NOT_FOUND,
     CODE_TICKET_NOT_FOUND,
@@ -163,6 +167,9 @@ from app.service_tickets.schemas import (
     PartRecord,
     PartRef,
     PartUpdateRequest,
+    PushConfigResponse,
+    PushSubscribeRequest,
+    PushUnsubscribeRequest,
     ReportResponse,
     ReportTicketPage,
     ReportTicketRow,
@@ -180,6 +187,7 @@ from app.service_tickets.services import customers as customer_service
 from app.service_tickets.services import dashboard as dashboard_service
 from app.service_tickets.services import history as history_service
 from app.service_tickets.services import lifecycle, report_export, ticket_queries
+from app.service_tickets.services import push_subscriptions as push_service
 from app.service_tickets.services import reports as reports_service
 from app.service_tickets.services.cancellation import Cancellation
 from app.service_tickets.services.config_admin import (
@@ -280,6 +288,9 @@ _ERROR_STATUS: dict[str, HTTPStatus] = {
     # Telegram chat settings (task 30.31, R32)
     CODE_INVALID_TELEGRAM_CHAT: HTTPStatus.UNPROCESSABLE_ENTITY,
     CODE_TOO_MANY_TELEGRAM_CHATS: HTTPStatus.UNPROCESSABLE_ENTITY,
+    # browser push (task 30.32, R32)
+    CODE_INVALID_PUSH_SUBSCRIPTION: HTTPStatus.UNPROCESSABLE_ENTITY,
+    CODE_PUSH_NOT_ENABLED: HTTPStatus.CONFLICT,
     CODE_UNKNOWN_FIELD: HTTPStatus.UNPROCESSABLE_ENTITY,
 }
 
@@ -296,7 +307,9 @@ def _http_error(error: Exception) -> Exception:
     if status is None:
         return error
     fields: dict[str, str] | None = None
-    if isinstance(error, HistoryValidationError | CustomerValidationError | ConfigValidationError):
+    if isinstance(
+        error, HistoryValidationError | CustomerValidationError | ConfigValidationError | push.PushError
+    ):
         fields = error.fields
     elif isinstance(error, DuplicateName):
         fields = {name: code for name in error.fields}  # the clashing languages
@@ -319,6 +332,7 @@ def _domain_errors(session: Session) -> Iterator[None]:
         CustomerError,
         ConfigError,
         ExportTooLarge,
+        push.PushError,
     ) as error:
         session.rollback()
         mapped = _http_error(error)
@@ -1163,6 +1177,73 @@ def update_notification_settings(
         out = _notification_settings_out(settings)
     session.commit()
     return out
+
+
+# --------------------------------------------------------------------------------- browser push
+# Task 30.32 (Requirement 32). Open to every Ticket_Staff role, technicians included: each staff member
+# registers their own browsers. The owner of a subscription is the principal, never the body.
+
+
+def get_push_config(settings: SettingsDep) -> push.PushConfig | None:
+    """The VAPID configuration, or `None` while push is off. A dependency so that tests can choose it."""
+    return push.PushConfig.from_settings(settings)
+
+
+PushConfigDep = Annotated[push.PushConfig | None, Depends(get_push_config)]
+
+
+@router.get("/push/config", response_model=PushConfigResponse)
+def get_push_settings(config: PushConfigDep) -> PushConfigResponse:
+    """Whether browser push is on and the public VAPID key a browser needs as `applicationServerKey`.
+    `{enabled: false, public_key: ""}` while the server has no key pair (R32). No secret is in the answer."""
+    if config is None:
+        return PushConfigResponse(enabled=False, public_key="")
+    return PushConfigResponse(enabled=True, public_key=config.public_key)
+
+
+@router.post("/push/subscribe", status_code=HTTPStatus.NO_CONTENT, response_class=Response)
+def push_subscribe(
+    body: PushSubscribeRequest,
+    session: ServiceSession,
+    principal: StaffPrincipalDep,
+    config: PushConfigDep,
+    user_agent: Annotated[str | None, Header()] = None,
+) -> Response:
+    """Register the caller's browser. 409 `push_not_enabled` while push is off; 422
+    `invalid_push_subscription` under `fields.endpoint` and/or `fields.keys` for a subscription the server
+    will not POST to (not an `https` URL on a known push service, a malformed key). The caller's 11th
+    subscription drops their oldest, and an endpoint another user registered is re-assigned to the caller. No
+    body in the answer."""
+    with _domain_errors(session):
+        if config is None:
+            raise push.PushError(CODE_PUSH_NOT_ENABLED)
+        clean = push.validate_subscription(body.endpoint, body.keys)
+        push_service.subscribe(
+            session,
+            username=principal.username,
+            role=principal.role.value,
+            clean=clean,
+            user_agent=push.clean_user_agent(user_agent),
+        )
+    session.commit()
+    return Response(status_code=HTTPStatus.NO_CONTENT)
+
+
+@router.post("/push/unsubscribe", status_code=HTTPStatus.NO_CONTENT, response_class=Response)
+def push_unsubscribe(
+    body: PushUnsubscribeRequest, session: ServiceSession, principal: StaffPrincipalDep
+) -> Response:
+    """Remove the caller's own subscription for the endpoint. Another user's is never touched, and the answer
+    is 204 whether or not one existed. Works while push is off, so a browser can always clean up."""
+    with _domain_errors(session):
+        endpoint = body.endpoint
+        if not isinstance(endpoint, str) or not 1 <= len(endpoint) <= push.ENDPOINT_MAX_CHARS:
+            raise push.PushError(
+                CODE_INVALID_PUSH_SUBSCRIPTION, {"endpoint": CODE_INVALID_PUSH_SUBSCRIPTION}
+            )
+        push_service.unsubscribe(session, username=principal.username, endpoint=endpoint)
+    session.commit()
+    return Response(status_code=HTTPStatus.NO_CONTENT)
 
 
 @router.put("/labels", response_model=LabelsResponse, dependencies=[Depends(config_staff_principal)])
