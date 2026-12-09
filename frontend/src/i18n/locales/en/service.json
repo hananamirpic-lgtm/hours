@@ -89,6 +89,8 @@
       },
       "filters": {
         "title": "Search my tickets",
+        "toggle": "Search requests",
+        "toggleActive": "Search requests (filters on)",
         "dateFrom": "From date",
         "dateTo": "To date",
         "allCategories": "All categories",
@@ -716,7 +718,7 @@
     "customer_inactive": "This resident is inactive. Reactivate the resident before opening a ticket.",
     "invalid_full_name": "The full name is not valid. Enter 1 to 100 characters.",
     "invalid_city": "The settlement is not valid. Enter up to 100 characters.",
-    "invalid_apartment": "The apartment number is not valid. Enter up to 20 characters.",
+    "invalid_apartment": "Enter the apartment number: digits only, up to 6.",
     "invalid_category": "Choose an issue category from the list.",
     "invalid_description": "The description is not valid. Enter a description of up to 2000 characters.",
     "invalid_urgent": "The Urgent selection is not valid.",

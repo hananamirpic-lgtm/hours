@@ -25,12 +25,14 @@ import {
   clientPhotoError,
   confirmationState,
   describedBy,
+  digitsOnly,
   errorFieldOf,
   failureFromError,
   fieldOrder,
   focusTarget,
   initialValues,
   noticeTexts,
+  prefillApartment,
   photoTooLarge,
   resolveLabels,
   shownErrors,
@@ -885,4 +887,45 @@ describe('ConfirmationView markup', () => {
       expect(html).toContain(`href="/"`);
     });
   }
+});
+
+// --- numeric apartment (task 30.38) ----------------------------------------------------------------
+
+describe('digitsOnly and prefillApartment', () => {
+  it('keeps ASCII digits and cuts at the maximum', () => {
+    expect(digitsOnly('12', 6)).toBe('12');
+    expect(digitsOnly('12א', 6)).toBe('12');
+    expect(digitsOnly(' 4 b-7+', 6)).toBe('47');
+    expect(digitsOnly('١٢٣', 6)).toBe('');
+    expect(digitsOnly('1234567890', 6)).toBe('123456');
+    expect(digitsOnly('', 6)).toBe('');
+  });
+  it('prefills only 1 to 6 ASCII digits', () => {
+    expect(prefillApartment('12')).toBe('12');
+    expect(prefillApartment('123456')).toBe('123456');
+    for (const legacy of ['12א', '4B', '1234567', '', ' 12', '١٢', null, undefined]) expect(prefillApartment(legacy)).toBe('');
+  });
+  it('the resident portal starts a legacy apartment empty; the default (staff page) keeps it', () => {
+    const me = { city: 'Haifa', apartment: '4B', phone: '0501234567' };
+    expect(initialValues(me, undefined, { prefillPhone: false, numericApartment: true }).apartment).toBe('');
+    expect(initialValues(me).apartment).toBe('4B');
+    expect(initialValues({ ...me, apartment: '12' }, undefined, { numericApartment: true }).apartment).toBe('12');
+  });
+  it('the another-fault values keep the digits typed', () => {
+    const typed: FormValues = { ...EMPTY, apartment: '123' };
+    expect(valuesForAnotherTicket(typed).apartment).toBe('123');
+  });
+  it.each<[PortalLanguage]>([['en'], ['he']])('the apartment input in %s is numeric with a 6 character limit', (language) => {
+    const html = renderForm(language);
+    const tag = tagWithId(html, 'ticket-form-apartment');
+    expect(tag).toContain('inputMode="numeric"');
+    expect(tag).toContain('pattern="[0-9]*"');
+    expect(tag).toContain('maxLength="6"');
+    expect(tag).toContain('autoComplete="off"');
+    expect(tag).toContain('aria-required="true"');
+  });
+  it('the invalid_apartment text reads well in both languages', () => {
+    expect(enService.errors.invalid_apartment).toBe('Enter the apartment number: digits only, up to 6.');
+    expect(heService.errors.invalid_apartment).toBe('הזינו את מספר הדירה: ספרות בלבד, עד 6.');
+  });
 });

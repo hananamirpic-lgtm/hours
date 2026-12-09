@@ -150,6 +150,23 @@ export interface PrefillSource {
   readonly locality?: { readonly id: string } | null;
 }
 
+/** The longest Apartment number the resident form takes (the server enforces 1 to 6 ASCII digits). */
+export const APARTMENT_FORM_MAX_LENGTH = 6;
+
+/**
+ * Keeps only the ASCII digits 0-9 of `value` and cuts the result at `max` characters. Letters, spaces, signs
+ * and digits of other scripts (for example Arabic-Indic) are dropped. Used on every change of the Apartment
+ * field, so a typed or pasted value stays numeric.
+ */
+export function digitsOnly(value: string, max: number): string {
+  return value.replace(/[^0-9]/g, '').slice(0, max);
+}
+
+/** The record's apartment when it is 1 to 6 ASCII digits, otherwise '' (a legacy value starts empty). */
+export function prefillApartment(apartment: string | null | undefined): string {
+  return apartment !== null && apartment !== undefined && /^[0-9]{1,6}$/.test(apartment) ? apartment : '';
+}
+
 /** How `initialValues` fills the form. */
 export interface PrefillOptions {
   /**
@@ -158,6 +175,12 @@ export interface PrefillOptions {
    * number each time (R9.2).
    */
   readonly prefillPhone?: boolean;
+  /**
+   * Whether the Apartment number is used only when it is 1 to 6 ASCII digits (the resident portal, R9).
+   * A legacy value such as '12א' or '4B' then starts empty. Default false (the staff new-ticket page keeps
+   * the record's value as it is; task 30.39).
+   */
+  readonly numericApartment?: boolean;
 }
 
 /**
@@ -176,10 +199,11 @@ export function initialValues(
 ): FormValues {
   const choice = settlements?.required === true;
   const prefillPhone = options.prefillPhone ?? true;
+  const numericApartment = options.numericApartment ?? false;
   return {
     city: choice ? '' : (me.city ?? ''),
     ...(choice ? { localityId: prefillLocalityId(me.locality, settlements.localities) } : {}),
-    apartment: me.apartment ?? '',
+    apartment: numericApartment ? prefillApartment(me.apartment) : (me.apartment ?? ''),
     phone: prefillPhone ? me.phone : '',
     categoryId: '',
     description: '',

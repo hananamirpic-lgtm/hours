@@ -5,7 +5,7 @@
 // landmark with its own name. A rejected filter (422 `invalid_date_range` or `invalid_filter`) is shown as
 // an error line beside the fields it belongs to, with `aria-invalid` and `aria-describedby` on them and the
 // word "Error:" before the text, so it never relies on colour alone.
-import { useId } from 'react';
+import { useId, type Ref } from 'react';
 import { errorTextKey } from '../formErrors';
 import { usePortalTranslation } from '../portalI18n';
 import {
@@ -29,9 +29,11 @@ export interface TicketFilterFormProps {
   readonly categories: readonly CategoryOption[];
   /** The code of the rejected filter, or null. */
   readonly errorCode: FilterErrorCode | null;
+  /** Receives the first field, which takes focus when the customer opens the section (task 30.38). */
+  readonly firstFieldRef?: Ref<HTMLInputElement> | undefined;
 }
 
-export function TicketFilterForm({ draft, onDraftChange, onSubmit, onClear, categories, errorCode }: TicketFilterFormProps) {
+export function TicketFilterForm({ draft, onDraftChange, onSubmit, onClear, categories, errorCode, firstFieldRef }: TicketFilterFormProps) {
   const { t } = usePortalTranslation();
   const uid = useId();
   const id = (name: string): string => `${uid}-${name}`;
@@ -61,6 +63,7 @@ export function TicketFilterForm({ draft, onDraftChange, onSubmit, onClear, cate
           <label htmlFor={id('from')}>{t('portal.list.filters.dateFrom')}</label>
           <input
             id={id('from')}
+            ref={firstFieldRef}
             name="date_from"
             type="date"
             value={draft.dateFrom}

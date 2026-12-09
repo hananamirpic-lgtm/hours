@@ -158,6 +158,17 @@ export function hasActiveFilters(filters: TicketFilters): boolean {
   );
 }
 
+/**
+ * Whether the search section is open when the list loads (task 30.38): closed, unless the address already
+ * carries a filter. Opening or closing later is the customer's choice and never changes the filters.
+ */
+export function initialSearchOpen(filters: TicketFilters): boolean {
+  return hasActiveFilters(filters);
+}
+/** The search button: `aria-expanded`, and whether the text marker "filters on" shows (closed with filters active). */
+export function searchToggleState(open: boolean, filters: TicketFilters): { expanded: boolean; showMarker: boolean } {
+  return { expanded: open, showMarker: !open && hasActiveFilters(filters) };
+}
 type MutableFilterQuery = { -readonly [K in keyof TicketListFilterQuery]: TicketListFilterQuery[K] };
 
 /** The request filters: blank values are left out, so no filter is the empty object (and the query key). */

@@ -10,7 +10,7 @@
 // Focus moves only when the customer changes page: to the heading, so a screen reader starts at the top.
 // A search or Clear goes back to page 1 and does not move focus; the result count is announced politely.
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useMemo, useRef, useState, type Ref } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type Ref } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { listTickets, ticketKeys } from '../../api/tickets';
 import { useAnnouncer } from '../Announcer';
@@ -32,6 +32,7 @@ import {
   filtersFromParams,
   formatCreatedDate,
   hasActiveFilters,
+  initialSearchOpen,
   listQuery,
   listViewState,
   pageSearch,
@@ -43,6 +44,7 @@ import {
   resultAnnouncement,
   sameFilters,
   scheduleAnnouncements,
+  searchToggleState,
   shouldFallBackToFirstPage,
   statusTextKey,
   ticketPath,
@@ -73,6 +75,11 @@ export interface TicketListViewProps {
   readonly onClear: () => void;
   /** The categories of the form configuration, named in the current language; empty until loaded. */
   readonly categories: readonly CategoryOption[];
+  /** Whether the search section is open (closed by default; open when the address carries filters). */
+  readonly searchOpen: boolean;
+  readonly onToggleSearch: () => void;
+  /** Receives the first filter field, which takes focus when the customer opens the section. */
+  readonly firstFieldRef?: Ref<HTMLInputElement>;
   /** The code of the filter the server rejected (422), or null. */
   readonly filterError: FilterErrorCode | null;
   readonly onRetry: () => void;
@@ -103,6 +110,9 @@ export function TicketListView({
   onSearch,
   onClear,
   categories,
+  searchOpen,
+  onToggleSearch,
+  firstFieldRef,
   filterError,
   onRetry,
   onRefresh,
@@ -111,6 +121,8 @@ export function TicketListView({
   const { t, i18n } = usePortalTranslation();
   const language = getLanguage(i18n);
   const filtered = hasActiveFilters(filters);
+  const searchId = `${useId()}-search`;
+  const toggle = searchToggleState(searchOpen, filters);
 
   return (
     <section className="portal-ticket-list" dir={directionOf(language)} lang={language}>
@@ -125,16 +137,30 @@ export function TicketListView({
         <button type="button" className="portal-button portal-button--quiet" onClick={onRefresh}>
           {t('portal.list.refresh')}
         </button>
+        <button
+          type="button"
+          className="portal-button portal-button--quiet"
+          aria-expanded={toggle.expanded}
+          aria-controls={searchId}
+          onClick={onToggleSearch}
+        >
+          {toggle.showMarker ? t('portal.list.filters.toggleActive') : t('portal.list.filters.toggle')}
+        </button>
       </div>
 
-      <TicketFilterForm
-        draft={draft}
-        onDraftChange={onDraftChange}
-        onSubmit={onSearch}
-        onClear={onClear}
-        categories={categories}
-        errorCode={filterError}
-      />
+      <div id={searchId}>
+        {searchOpen && (
+          <TicketFilterForm
+            draft={draft}
+            onDraftChange={onDraftChange}
+            onSubmit={onSearch}
+            onClear={onClear}
+            categories={categories}
+            errorCode={filterError}
+            firstFieldRef={firstFieldRef}
+          />
+        )}
+      </div>
 
       {fallbackPage !== null && (
         <p className="portal-notice" role="status">
@@ -280,6 +306,22 @@ export function TicketListScreen() {
       setDraft(filters);
     }
   }, [filtersKey, filters]);
+
+  // The search section: closed on load unless the address already carries a filter. Search and Clear leave it
+  // as it is; closing it keeps the filters. Focus moves to the first field only when the customer opens it.
+  const [searchOpen, setSearchOpen] = useState(() => initialSearchOpen(filters));
+  const firstFieldRef = useRef<HTMLInputElement>(null);
+  const focusFirstField = useRef(false);
+  useEffect(() => {
+    if (searchOpen && focusFirstField.current) {
+      focusFirstField.current = false;
+      firstFieldRef.current?.focus();
+    }
+  }, [searchOpen]);
+  const onToggleSearch = (): void => {
+    focusFirstField.current = !searchOpen;
+    setSearchOpen(!searchOpen);
+  };
 
   const formConfig = useFormConfig();
   const configCategories = formConfig.data?.categories;
@@ -454,6 +496,9 @@ export function TicketListScreen() {
       onSearch={onSearch}
       onClear={onClear}
       categories={categories}
+      searchOpen={searchOpen}
+      onToggleSearch={onToggleSearch}
+      firstFieldRef={firstFieldRef}
       filterError={filterError}
       onRetry={() => {
         void query.refetch({ cancelRefetch: false });
