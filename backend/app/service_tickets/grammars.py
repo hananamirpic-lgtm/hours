@@ -50,6 +50,7 @@ STATUS_VALUES = ("received", "in_progress", "closed", "cancelled")
 _PASSWORD = re.compile(r"[0-9]{4}")
 _DIGITS = re.compile(r"[0-9]+")
 _FIVE_DIGITS = re.compile(r"[0-9]{5}")
+_APARTMENT = re.compile(r"[0-9]{1,6}")
 _ISO_DATE = re.compile(r"([0-9]{4})-([0-9]{2})-([0-9]{2})")
 _UUID = re.compile(
     r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
@@ -79,6 +80,19 @@ class InvalidDateRange(GrammarError):
 
 class InvalidFilter(GrammarError):
     code = CODE_INVALID_FILTER
+
+
+def normalize_apartment(raw: object) -> str | None:
+    """The trimmed apartment number when it is 1 to 6 ASCII digits, else `None` (task 30.36).
+
+    ASCII only: fullwidth and Arabic-Indic digits, signs, inner spaces and letters are refused. Used for
+    every NEW write (ticket creation, customer create, a changed customer apartment). Reading and
+    filtering legacy values (up to 20 characters, any text) does not use it.
+    """
+    if not isinstance(raw, str):
+        return None
+    text = raw.strip()
+    return text if _APARTMENT.fullmatch(text) else None
 
 
 def is_valid_customer_password(value: object) -> bool:

@@ -390,7 +390,7 @@ def test_a_valid_submission_is_201_and_returns_only_the_ticket_number(
     response = _submit(
         client,
         customer,
-        _good(category, city="  Haifa  ", apartment=" 12a ", phone="+972 50-555-6677", urgent="TRUE"),
+        _good(category, city="  Haifa  ", apartment=" 120 ", phone="+972 50-555-6677", urgent="TRUE"),
     )
 
     assert response.status_code == 201
@@ -399,7 +399,7 @@ def test_a_valid_submission_is_201_and_returns_only_the_ticket_number(
     stored = _stored(session, 10000)
     assert stored.status == "received"
     assert stored.customer_id == customer.id
-    assert (stored.city, stored.apartment, stored.phone) == ("Haifa", "12a", PHONE)
+    assert (stored.city, stored.apartment, stored.phone) == ("Haifa", "120", PHONE)
     assert stored.description == "The kitchen tap leaks."
     assert stored.urgent is True
     assert stored.assigned_technician_name == ""
@@ -1176,3 +1176,26 @@ def test_a_revoked_token_is_401_on_the_ticket_endpoints(
     ):
         assert (response.status_code, _code(response)) == (401, "invalid_token")
     assert _ticket_count(session) == 0
+
+
+# --------------------------------------------------------------------------- apartment digits (task 30.36)
+@pytest.mark.parametrize("value", ["1", "123456"])
+def test_a_resident_ticket_takes_a_digit_apartment(
+    client: TestClient, session: Session, customer: Customer, category: Category, value: str
+) -> None:
+    response = _submit(client, customer, _good(category, apartment=value))
+    assert response.status_code == 201
+    assert _stored(session, 10000).apartment == value
+
+
+@pytest.mark.parametrize(
+    "value", ["A", "4B", "12\u05d0", "1 2", "+5", "-5", "1234567", "\uff11\uff12", "\u0661\u0662", ""]
+)
+def test_a_resident_ticket_refuses_a_non_digit_apartment(
+    client: TestClient, session: Session, customer: Customer, category: Category, numbers: Numbers, value: str
+) -> None:
+    response = _submit(client, customer, _good(category, apartment=value))
+    assert response.status_code == 422
+    assert response.json()["detail"]["error"]["fields"] == {"apartment": "invalid_apartment"}
+    assert _ticket_count(session) == 0
+    assert numbers.calls == 0

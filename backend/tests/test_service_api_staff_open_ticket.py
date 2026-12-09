@@ -1022,3 +1022,54 @@ def test_every_ticket_staff_role_may_read_the_staff_form_config(
     _user, headers = staff(role)
 
     assert client.get(STAFF_FORM_CONFIG, headers=headers).status_code == 200
+
+
+# --------------------------------------------------------------------------- apartment digits (task 30.36)
+@pytest.mark.parametrize("value", ["1", "123456"])
+def test_staff_open_a_ticket_with_a_digit_apartment(
+    client: TestClient, session: Session, staff, customer: Customer, category: Category, value: str
+) -> None:
+    _user, headers = staff()
+    response = _open(client, headers, customer, category, apartment=value)
+    assert response.status_code == 201
+    assert _stored(session, 10000).apartment == value
+
+
+@pytest.mark.parametrize(
+    "value", ["A", "4B", "12\u05d0", "1 2", "+5", "-5", "1234567", "\uff11\uff12", "\u0661\u0662"]
+)
+def test_staff_refuse_a_non_digit_apartment(
+    client: TestClient,
+    session: Session,
+    staff,
+    customer: Customer,
+    category: Category,
+    numbers: Numbers,
+    photos: FakePhotoStore,
+    value: str,
+) -> None:
+    _user, headers = staff()
+    response = _open(client, headers, customer, category, apartment=value)
+    assert response.status_code == 422
+    assert response.json()["detail"]["error"]["fields"] == {"apartment": "invalid_apartment"}
+    _nothing_happened(session, numbers, photos)
+
+
+def test_a_prefilled_legacy_apartment_is_refused_until_staff_correct_it(
+    client: TestClient,
+    session: Session,
+    staff,
+    make_customer,
+    category: Category,
+    numbers: Numbers,
+    photos: FakePhotoStore,
+) -> None:
+    legacy = make_customer(apartment="12\u05d0")
+    _user, headers = staff()
+    refused = _open(client, headers, legacy, category, apartment=legacy.apartment)
+    assert refused.status_code == 422
+    assert refused.json()["detail"]["error"]["fields"] == {"apartment": "invalid_apartment"}
+    _nothing_happened(session, numbers, photos)
+    corrected = _open(client, headers, legacy, category, apartment="12")
+    assert corrected.status_code == 201
+    assert _stored(session, 10000).apartment == "12"

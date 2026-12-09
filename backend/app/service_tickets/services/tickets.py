@@ -63,13 +63,14 @@ from app.service_tickets.error_codes import (
     CODE_INVALID_URGENT,
     CODE_UNKNOWN_FIELD,
 )
-from app.service_tickets.grammars import created_date_for, fold_key, parse_uuid_path
+from app.service_tickets.grammars import created_date_for, fold_key, normalize_apartment, parse_uuid_path
 from app.service_tickets.models import Ticket
 from app.service_tickets.phone import InvalidPhone, normalize_phone
 from app.service_tickets.services.config_admin import FormSettings
 from app.service_tickets.services.numbering import Allocator, allocate_ticket_number
 
 CITY_MAX_LENGTH = 100
+#: Longest STORED apartment (the DB check); the customer list filter uses it. New writes are digits, up to 6.
 APARTMENT_MAX_LENGTH = 20
 DESCRIPTION_MAX_LENGTH = 2000
 
@@ -239,7 +240,8 @@ def validate_submission(
         elif city is None:
             problems[FIELD_CITY] = CODE_INVALID_CITY
 
-    apartment = _clean_required_text(values.get(FIELD_APARTMENT), APARTMENT_MAX_LENGTH)
+    # Task 30.36: a NEW ticket takes 1 to 6 ASCII digits; legacy stored values stay readable elsewhere.
+    apartment = normalize_apartment(values.get(FIELD_APARTMENT))
     if apartment is None:
         problems[FIELD_APARTMENT] = CODE_INVALID_APARTMENT
 
