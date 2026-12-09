@@ -16,6 +16,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@/auth/AuthProvider';
 import { isStaffApiError, listCategories, staffKeys } from '../../api/staff';
 import { useActiveSettlements } from '../../api/staffFormConfig';
@@ -27,6 +28,7 @@ import {
   partKeys,
   saveBlob,
 } from '../../api/staffReportsExtra';
+import { reportsViewOf } from '../apartmentHistoryModel';
 import { isConfigStaffRole } from '../guards';
 import { SERVICE_NAMESPACE } from '../namespace';
 import {
@@ -45,8 +47,9 @@ import {
 } from '../reportsModel';
 import { ReportsView } from '../reportsView';
 import { clampPage, listLanguage } from '../ticketListModel';
+import { ApartmentSearchPage } from './ApartmentSearchPage';
 
-export function ReportsPage() {
+function TicketsReport() {
   const { i18n } = useTranslation(SERVICE_NAMESPACE);
   const language = listLanguage(i18n.language);
   const { user } = useAuth();
@@ -151,5 +154,36 @@ export function ReportsPage() {
       onRetry={() => void query.refetch()}
       onPageChange={setPage}
     />
+  );
+}
+
+/**
+ * The Reports route: the ticket report, or, with `?view=apartment`, the apartment history search (task 30.39,
+ * R33). Two links switch between them; the current one carries `aria-current`.
+ */
+export function ReportsPage() {
+  const { t } = useTranslation(SERVICE_NAMESPACE);
+  const [params] = useSearchParams();
+  const view = reportsViewOf(params);
+  return (
+    <>
+      <nav className="reports__views" aria-label={t('management.reports.viewsLabel')}>
+        <Link
+          className={view === 'report' ? 'button button--primary' : 'button'}
+          to={{ search: '' }}
+          {...(view === 'report' ? { 'aria-current': 'page' as const } : {})}
+        >
+          {t('management.reports.views.report')}
+        </Link>
+        <Link
+          className={view === 'apartment' ? 'button button--primary' : 'button'}
+          to={{ search: '?view=apartment' }}
+          {...(view === 'apartment' ? { 'aria-current': 'page' as const } : {})}
+        >
+          {t('management.reports.views.apartment')}
+        </Link>
+      </nav>
+      {view === 'apartment' ? <ApartmentSearchPage /> : <TicketsReport />}
+    </>
   );
 }

@@ -606,6 +606,20 @@ Common: A, C, D8, E, F, G (informative), H, I. Requirements R32.16 to R32.21.
 - [ ] The notification text never contains the resident's phone number, name or description (title, ticket number and city only).
 - [ ] 200 % text size (F) and 320 px width: the status line wraps under the button and nothing overlaps or is cut. The button has a target of at least 44 px (G7).
 
+### M14. Apartment history (Reports, `/tickets/reports?view=apartment`) and Issue history (ticket detail dialog)
+
+Common: A, C, D8, E, F, H, I; the dialog also the dialog checks of M8. Requirements R33.1 to R33.5, R23.12.
+
+- [ ] The two links above the Reports screen ("Ticket report", "Apartment history") are real links; the current one has `aria-current="page"` and is not told by colour alone. The apartment view has its own heading level 1.
+- [ ] The search has a role "search" with a name. The settlement select (or, without a settlement list, the city text field) and the Apartment field each have a visible label tied with `for`. The Apartment field takes up to 20 characters so an older value such as `12א` can be searched.
+- [ ] Enter in a field and the Search button send one request. An empty settlement or apartment sends nothing and shows the message beside the fields; the fields are `aria-invalid` and described by the message, which is read as an alert.
+- [ ] The result is a table with a caption and column headers; the ticket number is a link that names the ticket ("Open ticket 10001"); the urgent marker is the text "SOS" and the status is its text; replaced parts are names in the language of the screen.
+- [ ] No result reads "No tickets were found for this apartment." (no empty table). A load error is an alert with a retry button that repeats the request. Paging has Previous and Next with a range text; the disabled button is not in the tab order.
+- [ ] After a reload the settlement, apartment and page are still in the fields and the table (they are in the address).
+- [ ] **Issue history on the ticket.** Every staff role, the technician included, has the button "Issue history" / "היסטוריית תקלות" on the ticket page. It opens a modal dialog named by its title; focus moves to the Close button, Tab and Shift+Tab stay inside, Escape closes it and focus returns to the button.
+- [ ] The dialog says "Loading" while it reads, shows an error with a retry button on failure, and "No other tickets for this apartment" / "אין קריאות נוספות לדירה זו" when there is none. A ticket link closes the dialog and opens that ticket.
+- [ ] Hebrew right to left: ticket numbers, dates and apartment numbers keep their reading order inside the table. 200 % text size (F) and 320 px width: the table scrolls inside its wrapper and nothing is cut.
+- [ ] The Apartment field of the customer form and of the staff new-ticket form shows the numeric keypad on a phone, takes digits only and at most 6; a stored value with letters is shown as it is.
 ---
 
 ## 6. Management and portal: shared checks to repeat on every screen above
@@ -661,6 +675,7 @@ For quick reference, the matrix below shows which common procedures apply to whi
 | R28.1, R28.2 Branding screen and logo upload | M11 |
 | R32.9 to R32.12 Notifications screen (addresses, Telegram chats, shared mode, errors at the group) | M12 |
 | R32.16 to R32.21 Browser alerts toggle, states and the notification (denied, unsupported, iPhone, not configured) | M13 |
+| R33.1 to R33.5 Apartment history in Reports, Issue history dialog on the ticket, numeric Apartment field | M14 |
 | R29.4, R29.5 Resolve form, parts selection dialog, `?resolve=1` from the list | M3r, M3p, M2 |
 | R13.12 to R13.15 staff cancel with a reason, and the resident sees the reason | M3c, P6 |
 | R29.6, R30.1 Replaceable parts and Settlements screens | M9, M10 |
@@ -784,6 +799,8 @@ Write **P** (pass), **F** (fail) or **N/A** with a reason in the notes column. P
 | M12 Notifications | en | | n/a | | | | | n/a | | | | |
 | M13 Browser alerts | he | | n/a | | | | | n/a | | | | |
 | M13 Browser alerts | en | | n/a | | | | | n/a | | | | |
+| M14 Apartment history and Issue history | he | | n/a | | | | | n/a | | | | |
+| M14 Apartment history and Issue history | en | | n/a | | | | | n/a | | | | |
 
 ### 11.3 Cross-screen checks
 

@@ -397,6 +397,14 @@
           "count": "Selected: {{selected}} (up to {{max}})",
           "done": "Done"
         }
+      },
+      "issueHistory": {
+        "button": "Issue history",
+        "title": "Issue history",
+        "intro": "Other tickets of the same apartment, newest first. Newer tickets are included.",
+        "close": "Close",
+        "loadError": "Could not load the issue history.",
+        "empty": "No other tickets for this apartment"
       }
     },
     "newTicket": {
@@ -468,7 +476,7 @@
         "updated": "The customer details were saved.",
         "fullNameHint": "1 to 100 characters",
         "cityHint": "Up to 100 characters",
-        "apartmentHint": "Up to 20 characters",
+        "apartmentHint": "Digits only, up to 6",
         "settlementHint": "Optional. Choose a settlement from the list.",
         "settlementNone": "No settlement",
         "settlementInactive": "{{name}} (inactive)",
@@ -523,6 +531,23 @@
       "exportError": "Could not prepare the file. Try again.",
       "columns": {
         "parts": "Parts replaced"
+      },
+      "viewsLabel": "Report views",
+      "views": {
+        "report": "Ticket report",
+        "apartment": "Apartment history"
+      },
+      "apartment": {
+        "title": "Apartment history",
+        "subtitle": "The tickets of one apartment, newest first. Choose the settlement and enter the apartment number.",
+        "formLabel": "Apartment history search",
+        "settlement": "Settlement",
+        "settlementChoose": "Choose a settlement",
+        "city": "Settlement (city)",
+        "apartment": "Apartment",
+        "search": "Search",
+        "empty": "No tickets were found for this apartment.",
+        "loadError": "Could not load the apartment history."
       }
     },
     "settings": {

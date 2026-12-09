@@ -733,3 +733,19 @@ describe('sources', () => {
     expect(read('./pages/NewTicketPage.tsx')).not.toContain('Content-Type');
   });
 });
+
+describe('the numeric Apartment field (task 30.39)', () => {
+  it.each(LANGUAGES)('is a numeric 6-digit input in the staff new-ticket form in %s', (language) => {
+    const input = tag(render(language, createElement(NewTicketFormView, formProps(language))), 'ticket-form-apartment');
+    expect(input).toContain('inputMode="numeric"');
+    expect(input).toContain('pattern="[0-9]*"');
+    expect(input).toContain('maxLength="6"');
+  });
+
+  it('keeps a legacy apartment from the customer as it is, for the server to refuse', () => {
+    const values = initialValues(customer({ apartment: '12a' }));
+    expect(values.apartment).toBe('12a');
+    const input = tag(render('en', createElement(NewTicketFormView, formProps('en', { values }))), 'ticket-form-apartment');
+    expect(input).toContain('value="12a"');
+  });
+});

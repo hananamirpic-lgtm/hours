@@ -53,6 +53,7 @@ import {
 import { ResolvePanel } from '../resolveSections';
 import { CANCEL_ACTION_KEY, cancelFailureOf, cancelStatusBody, type CancelFailure } from '../cancelModel';
 import { CancelTicketDialog } from '../cancelSections';
+import { IssueHistoryDialog } from '../IssueHistoryDialog';
 import {
   categoryName,
   codeOf,
@@ -221,6 +222,17 @@ function TicketDetail({ rawNumber }: { rawNumber: string | undefined }) {
     navigate({ pathname: location.pathname, search: decision.nextSearch }, { replace: true });
   }, [ticket, detail.isFetching, location.pathname, location.search, navigate]);
 
+  // Issue history (R33): a dialog with the other tickets of the apartment, read when it opens. Focus returns to the
+  // button when the dialog is dismissed; a followed ticket link moves to another page, which has its own focus.
+  const [issueOpen, setIssueOpen] = useState(false);
+  const issueRef = useRef<HTMLButtonElement>(null);
+  const issueFocusBack = useRef(false);
+  useEffect(() => {
+    if (issueOpen || !issueFocusBack.current) return;
+    issueFocusBack.current = false;
+    issueRef.current?.focus();
+  }, [issueOpen]);
+
   // Cancel (R13.11, R13.15). The dialog holds the reason; this sends the change and puts the answer into the cache.
   const [cancelOpen, setCancelOpen] = useState(false);
   const cancelRef = useRef<HTMLButtonElement>(null);
@@ -383,6 +395,28 @@ function TicketDetail({ rawNumber }: { rawNumber: string | undefined }) {
       )}
 
       <TicketFields ticket={ticket} language={language} />
+
+      <div className="ticket-detail-section">
+        <button
+          ref={issueRef}
+          type="button"
+          className="button"
+          aria-haspopup="dialog"
+          onClick={() => setIssueOpen(true)}
+        >
+          {t('management.ticket.issueHistory.button')}
+        </button>
+      </div>
+
+      {issueOpen && (
+        <IssueHistoryDialog
+          ticketNumber={ticket.ticket_number}
+          onClose={() => {
+            issueFocusBack.current = true;
+            setIssueOpen(false);
+          }}
+        />
+      )}
 
       <PhotoSection
         ticketNumber={ticket.ticket_number}

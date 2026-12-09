@@ -19,6 +19,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { createCustomer, isStaffApiError, staffKeys, updateCustomer, type StaffCustomer } from '../api/staff';
 import { useActiveSettlements } from '../api/staffFormConfig';
+import { APARTMENT_FORM_MAX_LENGTH, digitsOnly } from '../portal/screens/ticketFormModel';
 import { CustomerDialog } from './CustomerDialog';
 import {
   EMPTY_FORM_VALUES,
@@ -60,6 +61,17 @@ function errorId(field: CustomerFieldName): string {
 }
 
 type ValueKey = keyof CustomerFormValues;
+
+/**
+ * The Apartment field takes 1 to 6 ASCII digits (R33): a numeric keypad, a digits pattern, at most 6 typed.
+ * The filter in the change handler applies to typing only; a stored legacy value with letters is shown as it is.
+ */
+const APARTMENT_INPUT_PROPS = {
+  inputMode: 'numeric' as const,
+  pattern: '[0-9]*',
+  maxLength: APARTMENT_FORM_MAX_LENGTH,
+  dir: 'ltr' as const,
+};
 
 interface FieldSpec {
   readonly field: CustomerFieldName;
@@ -192,13 +204,19 @@ export function CustomerFormView({
                 className="input"
                 type={spec.phone ? 'tel' : 'text'}
                 {...(spec.phone ? { inputMode: 'numeric' as const, dir: 'ltr' } : {})}
+                {...(spec.field === 'apartment' ? APARTMENT_INPUT_PROPS : {})}
                 autoComplete="off"
                 value={values[spec.valueKey]}
                 aria-required={spec.required}
                 aria-invalid={message !== null}
                 aria-describedby={describedBy}
                 disabled={pending || (spec.field === 'city' && settlementsLoading)}
-                onChange={(event) => onChange(spec.valueKey, event.target.value)}
+                onChange={(event) =>
+                  onChange(
+                    spec.valueKey,
+                    spec.field === 'apartment' ? digitsOnly(event.target.value, APARTMENT_FORM_MAX_LENGTH) : event.target.value,
+                  )
+                }
               />
             )}
             <p id={hintId(spec.field)} className="field__hint">

@@ -129,3 +129,27 @@
   outline: 2px solid var(--color-primary);
   outline-offset: 2px;
 }
+
+/* The switch between the ticket report and the apartment history (task 30.39). */
+.reports__views {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space);
+  padding-inline: calc(var(--space) * 2);
+  padding-block-start: calc(var(--space) * 2);
+}
+.reports__views .button {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+/* The Issue history dialog lists a table: let it use the room of the dialog. */
+.config-dialog:has(.issue-history) {
+  inline-size: min(1000px, 100%);
+}
+.issue-history {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--space) * 2);
+  max-inline-size: 100%;
+}
