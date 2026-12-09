@@ -390,6 +390,7 @@ class Probe:
     json: Any = None
     form: dict[str, str] | None = None
     values: dict[str, Any] = field(default_factory=dict)  # path parameter overrides
+    query: str = ""  # raw query string appended to the URL
 
     @property
     def url(self) -> str:
@@ -401,7 +402,8 @@ class Probe:
             "locality_id": LOC_B,
             "part_id": PART_B,
         }
-        return self.path.format(**{**defaults, **self.values})
+        url = self.path.format(**{**defaults, **self.values})
+        return f"{url}?{self.query}" if self.query else url
 
     @property
     def label(self) -> str:
@@ -451,6 +453,9 @@ PROBES: tuple[Probe, ...] = (
     Probe("POST", "/staff/tickets", TICKET_STAFF, 201, form={**GOOD_FORM, "customer_id": str(OWNER.id)}),
     Probe("GET", "/staff/form-config", TICKET_STAFF, 200),
     Probe("GET", "/staff/tickets/{ticket_number}", TICKET_STAFF, 200),
+    # apartment issue history (task 30.37): read-only, every ticket staff role including the technician
+    Probe("GET", "/staff/tickets/{ticket_number}/apartment-history", TICKET_STAFF, 200),
+    Probe("GET", "/staff/apartments/history", TICKET_STAFF, 200, query=f"locality_id={LOC_B}&apartment=12"),
     Probe(
         "POST",
         "/staff/tickets/{ticket_number}/status",

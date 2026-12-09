@@ -134,6 +134,8 @@ from app.service_tickets.models import (
 )
 from app.service_tickets.photo_store import PhotoStore
 from app.service_tickets.schemas import (
+    ApartmentHistoryPage,
+    ApartmentHistoryRow,
     AssignedTechnicianRequest,
     BrandingInfo,
     CategoryCount,
@@ -181,7 +183,9 @@ from app.service_tickets.schemas import (
     StaffTicketRow,
     StatusChangeRequest,
     StatusCounts,
+    TicketApartmentHistory,
 )
+from app.service_tickets.services import apartment_history as apartment_history_service
 from app.service_tickets.services import config_admin as config_service
 from app.service_tickets.services import customers as customer_service
 from app.service_tickets.services import dashboard as dashboard_service
@@ -415,6 +419,20 @@ def _staff_page_out(page: StaffTicketPageView) -> StaffTicketPage:
     )
 
 
+def _apartment_row_out(row: apartment_history_service.ApartmentHistoryRowView) -> ApartmentHistoryRow:
+    return ApartmentHistoryRow(
+        ticket_number=row.ticket_number,
+        created_date=row.created_date,
+        category=_category_out(row.category),
+        status=row.status,  # type: ignore[arg-type]  # the column check constraint holds the four values
+        urgent=row.urgent,
+        city=row.city,
+        locality=_locality_out(row.locality),
+        apartment=row.apartment,
+        parts=[PartRef(id=part.id, name_he=part.name_he, name_en=part.name_en) for part in row.parts],
+    )
+
+
 def _history_entry_out(entry: HistoryEntry) -> HistoryEntryOut:
     return HistoryEntryOut.model_validate(entry)
 
@@ -611,6 +629,43 @@ async def open_ticket_for_customer(
         )
     finally:
         await form.close()
+
+
+@router.get("/apartments/history", response_model=ApartmentHistoryPage)
+def get_apartment_history(
+    session: ServiceSession,
+    locality_id: Annotated[str | None, Query()] = None,
+    city: Annotated[str | None, Query()] = None,
+    apartment: Annotated[str | None, Query()] = None,
+    page: Annotated[str | None, Query()] = None,
+) -> ApartmentHistoryPage:
+    """Every ticket of one apartment, newest first, 25 per page (task 30.37, R33.2). The settlement is
+    `locality_id` or, for older tickets, the `city` text; the apartment is an exact match, any case."""
+    with _domain_errors(session):
+        page_number = parse_page(page)
+        result = apartment_history_service.get_apartment_history(
+            session,
+            locality_id=_locality_filter(locality_id),
+            city=city,
+            apartment=apartment,
+            page=page_number,
+        )
+    return ApartmentHistoryPage(
+        items=[_apartment_row_out(row) for row in result.items],
+        page=result.page,
+        page_size=result.page_size,
+        total=result.total,
+    )
+
+
+@router.get("/tickets/{ticket_number}/apartment-history", response_model=TicketApartmentHistory)
+def get_ticket_apartment_history(ticket_number: str, session: ServiceSession) -> TicketApartmentHistory:
+    """The earlier tickets of the same apartment as this ticket, newest first, at most 50 (R33.2)."""
+    with _domain_errors(session):
+        rows = apartment_history_service.get_ticket_apartment_history(
+            session, _ticket_number_in_path(ticket_number)
+        )
+    return TicketApartmentHistory(items=[_apartment_row_out(row) for row in rows])
 
 
 @router.get("/tickets/{ticket_number}", response_model=StaffTicketDetail)

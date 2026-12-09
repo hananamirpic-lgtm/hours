@@ -1153,6 +1153,44 @@ def _explicit_fixtures() -> dict[Key, list[Call]]:
         ),
     )
 
+    # apartment issue history (task 30.37, R33): read-only, reads tickets of every customer by design
+    add(
+        "GET",
+        "/staff/tickets/{ticket_number}/apartment-history",
+        Call("a ticket", 200, lambda w: on_ticket(w, w.admin, "/apartment-history")),
+        Call("as a technician", 200, lambda w: on_ticket(w, w.tech, "/apartment-history")),
+        Call(
+            "no such ticket",
+            404,
+            lambda w: as_staff(w, w.admin, "/staff/tickets/99999/apartment-history"),
+            "ticket_not_found",
+        ),
+    )
+    add(
+        "GET",
+        "/staff/apartments/history",
+        Call(
+            "by city",
+            200,
+            lambda w: as_staff(
+                w, w.admin, "/staff/apartments/history", params={"city": "Haifa", "apartment": "12"}
+            ),
+        ),
+        Call(
+            "as a technician",
+            200,
+            lambda w: as_staff(
+                w, w.tech, "/staff/apartments/history", params={"city": "Haifa", "apartment": "12"}
+            ),
+        ),
+        Call(
+            "no settlement or city",
+            422,
+            lambda w: as_staff(w, w.tech, "/staff/apartments/history", params={"apartment": "12"}),
+            "invalid_filter",
+        ),
+    )
+
     RESOLUTION = {
         "entry_text": "Replaced the washer",
         "technician_name": "Dana",
@@ -1748,6 +1786,7 @@ def _explicit_fixtures() -> dict[Key, list[Call]]:
             "invalid_token",
         ),
     )
+
     # ------------------------------------------------------------------ public branding (R28.8): no token
     def public_logo(w: World, *, present: bool = True, stored: bool = True) -> Req:
         w.set_logo(present=present, stored=stored)

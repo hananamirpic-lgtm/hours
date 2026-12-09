@@ -524,6 +524,37 @@ class StaffTicketPage(_Response):
     total: int
 
 
+class ApartmentHistoryRow(_Response):
+    """One ticket of an apartment (task 30.37, R33): no resident name or phone, no description, no history
+    text, no photo information."""
+
+    ticket_number: int
+    created_date: date
+    category: CategoryRef
+    status: TicketStatus
+    urgent: bool
+    city: str
+    locality: LocalityRef | None = None
+    apartment: str
+    parts: list[PartRef] = Field(default_factory=list)
+
+
+class ApartmentHistoryPage(_Response):
+    """`GET /staff/apartments/history`: 25 per page, newest first."""
+
+    items: list[ApartmentHistoryRow]
+    page: int
+    page_size: int
+    total: int
+
+
+class TicketApartmentHistory(_Response):
+    """`GET /staff/tickets/{n}/apartment-history`: the other tickets of the apartment, newest first, at
+    most 50, no paging."""
+
+    items: list[ApartmentHistoryRow]
+
+
 class CustomerRecord(_Response):
     """A customer as the staff Customers screen shows it (R3.10). No hash, no token version (R3.12)."""
 
