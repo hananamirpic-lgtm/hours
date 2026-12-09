@@ -45,6 +45,8 @@ import {
   fieldErrorKey,
   fieldId,
   fieldOrder,
+  APARTMENT_FORM_MAX_LENGTH,
+  digitsOnly,
   focusTarget,
   hintId,
   initialValues,
@@ -281,11 +283,15 @@ export function TicketForm({
             id={fieldId('apartment')}
             name="apartment"
             type="text"
+            inputMode="numeric"
+            pattern="[0-9]*"
+            maxLength={APARTMENT_FORM_MAX_LENGTH}
+            autoComplete="off"
             dir="auto"
             value={values.apartment}
             aria-required="true"
             {...aria('apartment')}
-            onChange={(event) => onChange({ apartment: event.target.value })}
+            onChange={(event) => onChange({ apartment: digitsOnly(event.target.value, APARTMENT_FORM_MAX_LENGTH) })}
           />
           <FieldError field="apartment" text={errorText('apartment')} />
         </div>
@@ -459,7 +465,7 @@ function TicketFormContainer({ config, me }: ContainerProps) {
   // Prefilled once, when the form opens: city/settlement and apartment, but not the phone, which the
   // resident types each time (R9.2). Nothing here is reset by a failure.
   const settlements = settlementChoice(config);
-  const [values, setValues] = useState<FormValues>(() => initialValues(me, settlements, { prefillPhone: false }));
+  const [values, setValues] = useState<FormValues>(() => initialValues(me, settlements, { prefillPhone: false, numericApartment: true }));
   const [photo, setPhoto] = useState<File | null>(null);
   const [photoInputKey, setPhotoInputKey] = useState(0);
   const [serverErrors, setServerErrors] = useState<FieldErrors>({});

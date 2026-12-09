@@ -22,6 +22,8 @@ import {
   describedBy,
   descriptionState,
   errorSummaryItems,
+  APARTMENT_FORM_MAX_LENGTH,
+  digitsOnly,
   fieldErrorKey,
   fieldId,
   fieldOrder,
@@ -377,11 +379,14 @@ export function NewTicketFormView({
             name="apartment"
             className="input"
             type="text"
-            dir="auto"
+            inputMode="numeric"
+            pattern="[0-9]*"
+            maxLength={APARTMENT_FORM_MAX_LENGTH}
+            dir="ltr"
             value={values.apartment}
             aria-required="true"
             {...aria('apartment')}
-            onChange={(event) => onChange({ apartment: event.target.value })}
+            onChange={(event) => onChange({ apartment: digitsOnly(event.target.value, APARTMENT_FORM_MAX_LENGTH) })}
           />
           {error('apartment')}
         </div>

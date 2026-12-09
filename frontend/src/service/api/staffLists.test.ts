@@ -301,7 +301,7 @@ describe('the query keys', () => {
 describe('the new-ticket e-mail settings (task 30.28)', () => {
   it('GETs /staff/notification-settings with the staff bearer token', async () => {
     setAccessTokenGetter(() => 'staff-token');
-    const stored = { notify_emails: ['a@x.com'], notify_mode: 'urgent' };
+    const stored = { notify_emails: ['a@x.com'], notify_mode: 'urgent', telegram_chat_ids: ['-100123'] };
     const fetchMock = stubFetch(answer(200, stored));
     await expect(getNotificationSettings()).resolves.toEqual(stored);
     const { url, init } = lastCall(fetchMock);
@@ -311,21 +311,23 @@ describe('the new-ticket e-mail settings (task 30.28)', () => {
   });
 
   it('reads the empty default', async () => {
-    stubFetch(answer(200, { notify_emails: [], notify_mode: 'all' }));
-    await expect(getNotificationSettings()).resolves.toEqual({ notify_emails: [], notify_mode: 'all' });
+    const empty = { notify_emails: [], notify_mode: 'all', telegram_chat_ids: [] };
+    stubFetch(answer(200, empty));
+    await expect(getNotificationSettings()).resolves.toEqual(empty);
   });
 
   it('PUTs both members as JSON with the staff bearer token and returns what the server stored', async () => {
     setAccessTokenGetter(() => 'staff-token');
-    const stored = { notify_emails: ['a@x.com', 'b@x.com'], notify_mode: 'all' };
+    const stored = { notify_emails: ['a@x.com', 'b@x.com'], notify_mode: 'all', telegram_chat_ids: ['-1001', '42'] };
+    const sent = { notify_emails: ['A@x.com', 'b@x.com'], notify_mode: 'all', telegram_chat_ids: ['-1001', '42'] } as const;
     const fetchMock = stubFetch(answer(200, stored));
     await expect(
-      updateNotificationSettings({ notify_emails: ['A@x.com', 'b@x.com'], notify_mode: 'all' }),
+      updateNotificationSettings(sent),
     ).resolves.toEqual(stored);
     const { url, init } = lastCall(fetchMock);
     expect(url).toBe('/api/service/staff/notification-settings');
     expect(init.method).toBe('PUT');
-    expect(JSON.parse(init.body as string)).toEqual({ notify_emails: ['A@x.com', 'b@x.com'], notify_mode: 'all' });
+    expect(JSON.parse(init.body as string)).toEqual(sent);
     const headers = init.headers as Record<string, string>;
     expect(headers['Content-Type']).toBe('application/json');
     expect(headers.Authorization).toBe('Bearer staff-token');
@@ -342,12 +344,32 @@ describe('the new-ticket e-mail settings (task 30.28)', () => {
         },
       }),
     );
-    const error = await updateNotificationSettings({ notify_emails: [], notify_mode: 'all' }).catch((caught: unknown) => caught);
+    const error = await updateNotificationSettings({ notify_emails: [], notify_mode: 'all', telegram_chat_ids: [] }).catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(StaffApiError);
     expect(error).toMatchObject({
       code: 'too_many_notify_emails',
       fields: { notify_emails: 'too_many_notify_emails', notify_mode: 'invalid_notify_mode' },
     });
+  });
+
+  it('carries the Telegram refusal of a 422 under telegram_chat_ids', async () => {
+    stubFetch(
+      answer(422, {
+        detail: {
+          error: {
+            code: 'invalid_telegram_chat',
+            fields: { telegram_chat_ids: 'invalid_telegram_chat' },
+          },
+        },
+      }),
+    );
+    const error = await updateNotificationSettings({
+      notify_emails: [],
+      notify_mode: 'all',
+      telegram_chat_ids: ['abc'],
+    }).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(StaffApiError);
+    expect(error).toMatchObject({ code: 'invalid_telegram_chat', fields: { telegram_chat_ids: 'invalid_telegram_chat' } });
   });
 
   it('gives the role refusal, network and generic codes like the other settings', async () => {

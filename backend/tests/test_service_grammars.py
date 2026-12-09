@@ -372,3 +372,28 @@ def test_created_date_accepts_any_aware_zone_and_returns_a_plain_date() -> None:
 def test_created_date_rejects_naive_datetime() -> None:
     with pytest.raises(ValueError, match="timezone-aware"):
         g.created_date_for(datetime(2025, 1, 10, 12, 0), JERUSALEM)
+
+
+# --------------------------------------------------------------------------- apartment (task 30.36)
+BAD_APARTMENTS = [
+    "A", "4B", "12a", "12\u05d0", "1 2", "+5", "-5", "1.5", "1,2", "1234567", "0000000",
+    "\uff11\uff12", "\u0661\u0662", "\u06f1\u06f2", "", "   ", "<1>",
+]  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [("1", "1"), ("123456", "123456"), ("000007", "000007"), ("  12  ", "12"), ("\t45\n", "45")],
+)
+def test_apartment_accepts_one_to_six_ascii_digits(raw: str, expected: str) -> None:
+    assert g.normalize_apartment(raw) == expected
+
+
+@pytest.mark.parametrize("raw", BAD_APARTMENTS)
+def test_apartment_rejects_letters_mixed_long_non_ascii_digits_signs_and_inner_spaces(raw: str) -> None:
+    assert g.normalize_apartment(raw) is None
+
+
+@pytest.mark.parametrize("raw", [None, 12, ["1"], b"12", True])
+def test_apartment_rejects_non_strings(raw: object) -> None:
+    assert g.normalize_apartment(raw) is None

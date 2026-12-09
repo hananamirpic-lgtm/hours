@@ -246,15 +246,37 @@ class SettingsUpdateRequest(_Request):
 
 
 class NotificationSettingsRequest(_Request):
-    """`PUT /staff/notification-settings` (task 30.27): the recipients and the mode of the new-ticket e-mail.
+    """`PUT /staff/notification-settings` (tasks 30.27, 30.31): the e-mail recipients, the Telegram chats and
+    the mode of the new-ticket message.
 
-    Both values are `Any` and default to `None`, like the history body, so that a missing or malformed value
-    reaches the config service and gets `invalid_notify_email` or `invalid_notify_mode` under its field,
-    together with the other failing field, instead of a generic validation error.
+    The values are `Any` and default to `None`, like the history body, so that a missing or malformed value
+    reaches the config service and gets `invalid_notify_email`, `invalid_telegram_chat` or
+    `invalid_notify_mode` under its field, together with the other failing fields, instead of a generic
+    validation error. An older client that omits `telegram_chat_ids` fails cleanly that way.
     """
 
     notify_emails: Any = None
     notify_mode: Any = None
+    telegram_chat_ids: Any = None
+
+
+class PushSubscribeRequest(_Request):
+    """`POST /staff/push/subscribe` (task 30.32): the subscription a browser's push manager returned,
+    `{endpoint, keys: {p256dh, auth}}` (the shape of `PushSubscription.toJSON()`).
+
+    The values are `Any` and default to `None`, so a missing or malformed value reaches `push.validate_*`
+    and gets `invalid_push_subscription` under its field (`endpoint` or `keys`). The owner is never in the
+    body: it is the signed-in staff member.
+    """
+
+    endpoint: Any = None
+    keys: Any = None
+
+
+class PushUnsubscribeRequest(_Request):
+    """`POST /staff/push/unsubscribe` (task 30.32): the endpoint to remove. Only the caller's own goes."""
+
+    endpoint: Any = None
 
 
 # --- shared small models
@@ -502,6 +524,37 @@ class StaffTicketPage(_Response):
     total: int
 
 
+class ApartmentHistoryRow(_Response):
+    """One ticket of an apartment (task 30.37, R33): no resident name or phone, no description, no history
+    text, no photo information."""
+
+    ticket_number: int
+    created_date: date
+    category: CategoryRef
+    status: TicketStatus
+    urgent: bool
+    city: str
+    locality: LocalityRef | None = None
+    apartment: str
+    parts: list[PartRef] = Field(default_factory=list)
+
+
+class ApartmentHistoryPage(_Response):
+    """`GET /staff/apartments/history`: 25 per page, newest first."""
+
+    items: list[ApartmentHistoryRow]
+    page: int
+    page_size: int
+    total: int
+
+
+class TicketApartmentHistory(_Response):
+    """`GET /staff/tickets/{n}/apartment-history`: the other tickets of the apartment, newest first, at
+    most 50, no paging."""
+
+    items: list[ApartmentHistoryRow]
+
+
 class CustomerRecord(_Response):
     """A customer as the staff Customers screen shows it (R3.10). No hash, no token version (R3.12)."""
 
@@ -602,19 +655,30 @@ class LabelsResponse(_Response):
 
 
 class NotificationSettingsResponse(_Response):
-    """`GET` and `PUT /staff/notification-settings`: up to three addresses, and `all` or `urgent`.
+    """`GET` and `PUT /staff/notification-settings`: up to three addresses, up to three Telegram chat ids
+    (signed integers as text), and `all` or `urgent` (shared by the e-mail and Telegram).
 
-    Staff only. Not part of `FormConfig`, so no customer response can carry an address (task 30.27).
+    Staff only. Not part of `FormConfig`, so no customer response can carry an address or a chat id
+    (tasks 30.27 and 30.31).
     """
 
     notify_emails: list[str]
     notify_mode: Literal["all", "urgent"]
+    telegram_chat_ids: list[str]
 
 
 class SettingsResponse(_Response):
     """`GET` and `PUT /staff/settings`."""
 
     settings: FormSettings
+
+
+class PushConfigResponse(_Response):
+    """`GET /staff/push/config` (task 30.32): whether browser push is on, and the public VAPID key a browser
+    needs as `applicationServerKey`. `public_key` is the empty string while push is off. No secret."""
+
+    enabled: bool
+    public_key: str
 
 
 class NumberWarning(_Response):

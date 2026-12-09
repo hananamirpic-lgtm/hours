@@ -639,3 +639,46 @@ def test_report_unknown_or_malformed_category_is_invalid_filter(
 def test_report_bad_page_is_invalid_page(client: TestClient, headers) -> None:
     response = _report(client, headers, page="0")
     assert (response.status_code, _code(response)) == (422, "invalid_page")
+
+
+# ------------------------------------------------------------------------ apartment digits (task 30.36)
+LEGACY_APARTMENT = "12\u05d0"
+
+
+@pytest.mark.parametrize("value", ["1", "123456"])
+def test_create_accepts_digit_apartments(client: TestClient, headers, value: str) -> None:
+    response = _create(client, headers, apartment=value)
+    assert response.status_code == 201
+    assert response.json()["apartment"] == value
+
+
+@pytest.mark.parametrize(
+    "value", ["A", "4B", LEGACY_APARTMENT, "1 2", "+5", "-5", "1234567", "\uff11\uff12", "\u0661\u0662"]
+)
+def test_create_refuses_a_non_digit_apartment(
+    client: TestClient, session: Session, headers, value: str
+) -> None:
+    response = _create(client, headers, apartment=value)
+    assert response.status_code == 422
+    assert response.json()["detail"]["error"]["fields"] == {"apartment": "invalid_apartment"}
+    assert _count(session) == 0
+
+
+def test_edit_keeps_an_unchanged_legacy_apartment_and_refuses_a_changed_one(
+    client: TestClient, session: Session, headers, customer: Customer
+) -> None:
+    customer.apartment = LEGACY_APARTMENT
+    session.commit()
+    body = {"phone": customer.phone, "full_name": "Renamed", "city": "Haifa", "apartment": LEGACY_APARTMENT}
+    unchanged = client.put(f"{PREFIX}/customers/{customer.id}", json=body, headers=headers)
+    assert unchanged.status_code == 200
+    assert unchanged.json()["apartment"] == LEGACY_APARTMENT
+    url = f"{PREFIX}/customers/{customer.id}"
+    changed = client.put(url, json={**body, "apartment": "4B"}, headers=headers)
+    assert changed.status_code == 422
+    assert changed.json()["detail"]["error"]["fields"] == {"apartment": "invalid_apartment"}
+    assert _row(session, customer.id).apartment == LEGACY_APARTMENT
+    digits = client.put(url, json={**body, "apartment": "123456"}, headers=headers)
+    assert digits.status_code == 200
+    assert digits.json()["apartment"] == "123456"
+    assert _row(session, customer.id).apartment == "123456"

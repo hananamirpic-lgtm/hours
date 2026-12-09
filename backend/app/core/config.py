@@ -170,6 +170,17 @@ class Settings(BaseSettings):
     # never logged and never in a response.
     service_smtp_username: str = ""
     service_smtp_password: SecretStr = SecretStr("")
+    # Token of the Telegram bot that sends the new-ticket message (task 30.31). Empty: Telegram is off. A
+    # secret: a SecretStr, never logged and never in a response (the token is part of the request URL).
+    service_telegram_bot_token: SecretStr = SecretStr("")
+    # Browser push (task 30.32). The VAPID key pair identifies this server to the push services. Push is off
+    # while the private or the public key is empty. The private key is a secret: a SecretStr, never logged and
+    # never in a response. The public key is the base64url value browsers need as `applicationServerKey`. The
+    # subject is a `mailto:` or `https:` URL the push services can contact. Make a pair with
+    # `python -m app.service_tickets.maintenance gen-vapid-keys`.
+    service_vapid_private_key: SecretStr = SecretStr("")
+    service_vapid_public_key: str = ""
+    service_vapid_subject: str = ""
 
     @field_validator("jwt_secret_key", "encryption_key")
     @classmethod

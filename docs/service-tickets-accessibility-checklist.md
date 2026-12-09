@@ -93,7 +93,7 @@ Portal screens are under `/service`. Management screens are under `/tickets`.
 | M9 | Settlements | `/tickets/settings/localities` | "System settings", "Settlements" / "ישובים". |
 | M10 | Replaceable parts | `/tickets/settings/parts` | "System settings", "Replaceable parts" / "חלקים להחלפה". |
 | M11 | Branding (with file upload) | `/tickets/settings/branding` | "System settings", "Branding" / "לוגו ושם החברה". |
-| M12 | Notifications (e-mail for new tickets) | `/tickets/settings/notifications` | "System settings", "Notifications" / "התראות במייל". |
+| M12 | Notifications (e-mail and Telegram for new tickets) | `/tickets/settings/notifications` | "System settings", "Notifications" / "התראות". |
 
 ---
 
@@ -277,6 +277,7 @@ Common: A, B, C, D6, D7, E, F, G, H, I.
 Common: A, B, C, D4, D7, E, F, G, H, I. Requirements R12.12 and R23. Check it in Hebrew (RTL) and in English, and at 320 px and at 200 % text zoom.
 
 - [ ] The form above the list is a search landmark named "Search my tickets" / "חיפוש בקריאות שלי" (it appears in the landmark list, A3). There is still exactly one `h1`, "My tickets" / "הקריאות שלי".
+- [ ] Collapsible search (task 30.38): on load without filters in the address, only "New ticket", "Refresh", "Search requests" / "חיפוש קריאות" and the list are visible (no search form). The button is reached by keyboard, is at least 44 by 44, is read as a button "collapsed" (`aria-expanded="false"`), and Enter or Space opens the form and it is read "expanded". Focus moves to the "From date" field when the user opens it (not on page load). Search and Clear keep the form open. Closing it does not clear the filters: while it is closed and filters are active the button text reads "Search requests (filters on)" / "חיפוש קריאות (מסננים פעילים)" (text, not colour only). Opening the page with `?status=closed` shows the form already open.
 - [ ] Every control has a visible label that is read on focus: "From date" / "מתאריך", "To date" / "עד תאריך", "Apartment number" / "מספר דירה", "Category" / "קטגוריה", "Status" / "סטטוס". The two date fields are native date controls and can be set with the keyboard. The apartment field stops at 20 characters.
 - [ ] The category select lists "All categories" / "כל הקטגוריות" first and then only the active categories, in the current language. The status select lists "All statuses" / "כל הסטטוסים", then Received, In Progress, Resolved, Cancelled (נקלטה במערכת, בטיפול, טופלה, בוטלה). The "closed" status reads "Resolved" / "טופלה".
 - [ ] The buttons "Search" / "חיפוש" and "Clear" / "ניקוי" have visible text, are at least 44 by 44 (G), and are reached in the order From date, To date, Apartment number, Category, Status, Search, Clear. Enter in the apartment field runs the search.
@@ -300,6 +301,7 @@ Common: A, B, C, D4, E, F, G, H, I.
 
 - [ ] `h1` "New service ticket" / "קריאת שירות חדשה". The note "Fields marked (required) must be filled in." is read.
 - [ ] Every field has a visible label read on focus: Settlement, Apartment number, Issue category, Issue description, Photo, Urgent (ישוב, מספר דירה, קטגוריית תקלה, תיאור התקלה, תמונה, דחוף). The labels may have been changed by the business in Management, M6; then they must match the configured text.
+- [ ] Numeric apartment (task 30.38): the Apartment number field opens the numeric keypad on the phone, takes digits only (typing letters, spaces or signs adds nothing; pasting "12א" gives "12"), stops at 6 digits, and has no autofill suggestions. The label and "(required)" are unchanged. A legacy apartment such as "4B" in the resident record starts the field empty. Sending an empty or invalid value shows "Enter the apartment number: digits only, up to 6." / "הזינו את מספר הדירה: ספרות בלבד, עד 6." beside the field, and the error summary link moves focus to it.
 - [ ] Required fields say "(required)" / "(חובה)" in the label text, and the screen reader says "required" on focus. The Description field says "(required)" only when the Description is set to be required in the form options (M6), and "(optional)" / "(אופציונלי)" otherwise. Test both settings.
 - [ ] The category select opens with the keyboard and lists the active categories in the current language. The first option "Choose a category" / "בחרו קטגוריה" is not a valid choice.
 - [ ] Photo control: with the keyboard, Tab to "Choose a photo", press Enter or Space, the file picker opens. On the phone, the picker offers camera and gallery. After choosing, "Photo selected: <file name>" is read, a preview appears with the alternative text "The photo to attach to the ticket" / "התמונה שתצורף לקריאה", and "Remove the photo" removes it and returns focus to a sensible control.
@@ -574,18 +576,50 @@ Common: A, C, D8, E, F, G (informative), H, I. Requirements R28.1, R28.2.
 
 ### M12. Notifications (`/tickets/settings/notifications`)
 
-Common: A, C, D8, E, F, G (informative), H, I. Requirement R32.9.
+Common: A, C, D8, E, F, G (informative), H, I. Requirements R32.9 and R32.10 to R32.12 (Telegram chats).
 
-- [ ] Entry "Notifications" / "התראות במייל" under "System settings", for admin and operations_admin only. A technician sees no entry and the "not available" screen at the address.
-- [ ] `h1` "Notifications" / "התראות במייל". The page loads with the stored addresses in the first inputs and the stored mode chosen. "Loading…" is read while it loads, and a load error is read with a retry button.
+- [ ] Entry "Notifications" / "התראות" under "System settings", for admin and operations_admin only. A technician sees no entry and the "not available" screen at the address.
+- [ ] `h1` "Notifications" / "התראות". The page loads with the stored addresses and Telegram chat ids in the first inputs of their groups and the stored mode chosen. "Loading…" is read while it loads, and a load error is read with a retry button.
 - [ ] **Address group.** The three inputs are inside a group named "E-mail addresses" / "כתובות דוא״ל" (the screen reader reads the group name and its hint "Up to 3 addresses…" when focus enters it). Each input has a visible label read on focus: "E-mail address 1" to "E-mail address 3" / "כתובת דוא״ל 1" to "3". Each is announced as an e-mail edit field. The text is typed left to right in the Hebrew screen too, and an address is read letter by letter, not reordered (E).
 - [ ] The inputs do not offer saved browser addresses (autocomplete off), a phone keyboard shows the e-mail layout, and typing stops at 254 characters.
-- [ ] **Mode group.** The two options are a radio group named "Send an e-mail for" / "שליחת דוא״ל על", with the options "Every new ticket" / "כל קריאה חדשה" and "Urgent tickets only" / "קריאות דחופות בלבד". The arrow keys move between them, the chosen one is announced as selected, and the choice is not shown by colour alone (I). Each has a target of at least 44 px (G7).
-- [ ] The help line "Nothing is sent while no address is entered. The residents' phone numbers and names are never included in the e-mail." is read after the controls, and again as the description of the Save button.
-- [ ] **Saving.** One press sends one request: the button is disabled and reads "Saving…" / "שומר…" and a second press does nothing. Saving reads "The notification settings were saved." / "הגדרות ההתראות נשמרו." as a status message. An address typed in capitals or with spaces comes back trimmed and in lower case, and a repeated address shows once. Clearing all three inputs and saving is accepted (the e-mail is off).
-- [ ] **Errors.** Enter `not-an-address` and save: the message "Error: Enter a valid e-mail address, for example name@example.com." appears once under the group, is read at once, the filled inputs are announced as invalid and are described by the message, and focus moves to the first of them. Enter 4 different addresses: "Error: Enter at most 3 e-mail addresses." in the same way. The typed text stays. Typing in an input removes the message. The message is not shown by colour alone (I), and a refusal of the whole form (server down) is read as an alert.
-- [ ] 200 % text size (F): the three inputs and the radio options stay readable and nothing overlaps or is cut; the form is one column at 320 px.
+- [ ] **Telegram group.** Three inputs inside a group named "Telegram chats" / "צ׳אטים בטלגרם" (the screen reader reads the group name, its hint "Up to 3 chats…" and the help text when focus enters it). Each input has a visible label read on focus: "Telegram chat 1" to "Telegram chat 3" / "צ׳אט בטלגרם 1" to "3". The text is typed left to right in the Hebrew screen too, and a negative id such as -1001234567890 is read with its minus sign (E). The inputs do not offer saved entries (autocomplete off) and typing stops at 20 characters. The help text explains BotFather, adding the bot to the group, that a group id is a negative number, that nothing is sent while the bot token is not configured on the server, and that the message never includes the resident's phone number or name.
+- [ ] **Mode group (shared).** The two options are a radio group named "Send a notification for" / "שליחת התראה על" (one choice for e-mail, Telegram and browser alerts), with the options "Every new ticket" / "כל קריאה חדשה" and "Urgent tickets only" / "קריאות דחופות בלבד". The arrow keys move between them, the chosen one is announced as selected, and the choice is not shown by colour alone (I). Each has a target of at least 44 px (G7).
+- [ ] The help line "This choice applies to e-mail, Telegram and browser alerts. Nothing is sent by e-mail while no address is entered. The residents' phone numbers and names are never included in the e-mail." is read after the controls, and again as the description of the Save button.
+- [ ] **Saving.** One press sends one request: the button is disabled and reads "Saving…" / "שומר…" and a second press does nothing. Saving reads "The notification settings were saved." / "הגדרות ההתראות נשמרו." as a status message. An address typed in capitals or with spaces comes back trimmed and in lower case, and a repeated address shows once. Clearing all six inputs and saving is accepted (e-mail and Telegram are off). A chat id typed with spaces comes back trimmed.
+- [ ] **Errors.** Enter `not-an-address` and save: the message "Error: Enter a valid e-mail address, for example name@example.com." appears once under the group, is read at once, the filled inputs are announced as invalid and are described by the message, and focus moves to the first of them. Enter 4 different addresses: "Error: Enter at most 3 e-mail addresses." in the same way. The typed text stays. Enter `abc` in a Telegram chat and save: "Error: Enter a Telegram chat id: a whole number, for example 123456789 (a group id starts with a minus sign)." appears once under the Telegram group, the filled chat inputs are announced as invalid and described by the message, and focus moves to the first of them; 4 different ids give "Error: Enter at most 3 Telegram chats." in the same way (the screen has three inputs, so this one is checked by the API only). Typing in an input removes the message of its group. The message is not shown by colour alone (I), and a refusal of the whole form (server down) is read as an alert.
+- [ ] 200 % text size (F): the six inputs and the radio options stay readable and nothing overlaps or is cut; the form is one column at 320 px.
 
+
+### M13. Browser alerts toggle (management top bar, every staff role)
+
+Common: A, C, D8, E, F, G (informative), H, I. Requirements R32.16 to R32.21.
+
+- [ ] The control is in the top bar next to the language toggle for admin, operations_admin **and technician**. In a supported browser it is a button named "Browser alerts: Off" / "התראות בדפדפן: כבוי" or "Browser alerts: On" / "התראות בדפדפן: פעיל"; the screen reader announces it as a toggle button, pressed or not pressed (`aria-pressed`), and the state is not shown by colour alone (I).
+- [ ] Opening the page never shows a permission prompt. The prompt appears only after pressing the button. While the change is in progress the button is disabled.
+- [ ] Pressing it, allowing notifications and waiting: the button reads "On" and the browser keeps the subscription after a reload. Pressing it again reads "Off". The state is per browser: another browser or device of the same user starts "Off".
+- [ ] A failure (server refusal, no push service) is read as an alert next to the control and the button stays "Off". The text is the text of the error code (en and he).
+- [ ] **Denied.** After blocking notifications for the site, the control shows no button and a status line that says how to allow them again in the browser site settings and reload.
+- [ ] **Unsupported browser.** A status line says the browser cannot show alerts; there is no dead button.
+- [ ] **iPhone or iPad in Safari (not on the Home Screen).** A status line says to add the site to the Home Screen first. After adding it and opening it from the Home Screen the button appears.
+- [ ] **Server push not configured.** A disabled button "Browser alerts" with the line "Browser alerts are not set up on the server." read as its description.
+- [ ] A notification for an urgent ticket stays on screen until dismissed and its title starts with the urgent marker; a normal one uses the device sound and vibration. Pressing it opens (or focuses) the ticket page `/tickets/list/<n>`; if the page needs a sign-in, the sign-in screen is shown first.
+- [ ] The notification text never contains the resident's phone number, name or description (title, ticket number and city only).
+- [ ] 200 % text size (F) and 320 px width: the status line wraps under the button and nothing overlaps or is cut. The button has a target of at least 44 px (G7).
+
+### M14. Apartment history (Reports, `/tickets/reports?view=apartment`) and Issue history (ticket detail dialog)
+
+Common: A, C, D8, E, F, H, I; the dialog also the dialog checks of M8. Requirements R33.1 to R33.5, R23.12.
+
+- [ ] The two links above the Reports screen ("Ticket report", "Apartment history") are real links; the current one has `aria-current="page"` and is not told by colour alone. The apartment view has its own heading level 1.
+- [ ] The search has a role "search" with a name. The settlement select (or, without a settlement list, the city text field) and the Apartment field each have a visible label tied with `for`. The Apartment field takes up to 20 characters so an older value such as `12א` can be searched.
+- [ ] Enter in a field and the Search button send one request. An empty settlement or apartment sends nothing and shows the message beside the fields; the fields are `aria-invalid` and described by the message, which is read as an alert.
+- [ ] The result is a table with a caption and column headers; the ticket number is a link that names the ticket ("Open ticket 10001"); the urgent marker is the text "SOS" and the status is its text; replaced parts are names in the language of the screen.
+- [ ] No result reads "No tickets were found for this apartment." (no empty table). A load error is an alert with a retry button that repeats the request. Paging has Previous and Next with a range text; the disabled button is not in the tab order.
+- [ ] After a reload the settlement, apartment and page are still in the fields and the table (they are in the address).
+- [ ] **Issue history on the ticket.** Every staff role, the technician included, has the button "Issue history" / "היסטוריית תקלות" on the ticket page. It opens a modal dialog named by its title; focus moves to the Close button, Tab and Shift+Tab stay inside, Escape closes it and focus returns to the button.
+- [ ] The dialog says "Loading" while it reads, shows an error with a retry button on failure, and "No other tickets for this apartment" / "אין קריאות נוספות לדירה זו" when there is none. A ticket link closes the dialog and opens that ticket.
+- [ ] Hebrew right to left: ticket numbers, dates and apartment numbers keep their reading order inside the table. 200 % text size (F) and 320 px width: the table scrolls inside its wrapper and nothing is cut.
+- [ ] The Apartment field of the customer form and of the staff new-ticket form shows the numeric keypad on a phone, takes digits only and at most 6; a stored value with letters is shown as it is.
 ---
 
 ## 6. Management and portal: shared checks to repeat on every screen above
@@ -639,7 +673,9 @@ For quick reference, the matrix below shows which common procedures apply to whi
 | R23.15 30 s reload keeps focus, scroll, input; announce only changed status | D6, D7, P3, M1 |
 | R28.3, R28.4, R28.7 branding header: logo alt text equals the company name, nothing rendered when unset, name as plain text | P4b, M11 |
 | R28.1, R28.2 Branding screen and logo upload | M11 |
-| R32.9 Notifications screen (addresses, mode, errors at the group) | M12 |
+| R32.9 to R32.12 Notifications screen (addresses, Telegram chats, shared mode, errors at the group) | M12 |
+| R32.16 to R32.21 Browser alerts toggle, states and the notification (denied, unsupported, iPhone, not configured) | M13 |
+| R33.1 to R33.5 Apartment history in Reports, Issue history dialog on the ticket, numeric Apartment field | M14 |
 | R29.4, R29.5 Resolve form, parts selection dialog, `?resolve=1` from the list | M3r, M3p, M2 |
 | R13.12 to R13.15 staff cancel with a reason, and the resident sees the reason | M3c, P6 |
 | R29.6, R30.1 Replaceable parts and Settlements screens | M9, M10 |
@@ -761,6 +797,10 @@ Write **P** (pass), **F** (fail) or **N/A** with a reason in the notes column. P
 | M11 Branding | en | | n/a | | | | | n/a | | | | |
 | M12 Notifications | he | | n/a | | | | | n/a | | | | |
 | M12 Notifications | en | | n/a | | | | | n/a | | | | |
+| M13 Browser alerts | he | | n/a | | | | | n/a | | | | |
+| M13 Browser alerts | en | | n/a | | | | | n/a | | | | |
+| M14 Apartment history and Issue history | he | | n/a | | | | | n/a | | | | |
+| M14 Apartment history and Issue history | en | | n/a | | | | | n/a | | | | |
 
 ### 11.3 Cross-screen checks
 

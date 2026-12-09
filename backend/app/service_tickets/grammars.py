@@ -50,6 +50,7 @@ STATUS_VALUES = ("received", "in_progress", "closed", "cancelled")
 _PASSWORD = re.compile(r"[0-9]{4}")
 _DIGITS = re.compile(r"[0-9]+")
 _FIVE_DIGITS = re.compile(r"[0-9]{5}")
+_APARTMENT = re.compile(r"[0-9]{1,6}")
 _ISO_DATE = re.compile(r"([0-9]{4})-([0-9]{2})-([0-9]{2})")
 _UUID = re.compile(
     r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
@@ -79,6 +80,19 @@ class InvalidDateRange(GrammarError):
 
 class InvalidFilter(GrammarError):
     code = CODE_INVALID_FILTER
+
+
+def normalize_apartment(raw: object) -> str | None:
+    """The trimmed apartment number when it is 1 to 6 ASCII digits, else `None` (task 30.36).
+
+    ASCII only: fullwidth and Arabic-Indic digits, signs, inner spaces and letters are refused. Used for
+    every NEW write (ticket creation, customer create, a changed customer apartment). Reading and
+    filtering legacy values (up to 20 characters, any text) does not use it.
+    """
+    if not isinstance(raw, str):
+        return None
+    text = raw.strip()
+    return text if _APARTMENT.fullmatch(text) else None
 
 
 def is_valid_customer_password(value: object) -> bool:
@@ -280,6 +294,30 @@ def normalize_notify_email(raw: object) -> str | None:
     if _NOTIFY_EMAIL.fullmatch(text) is None:
         return None
     if len(text.partition("@")[0]) > NOTIFY_EMAIL_LOCAL_MAX_LENGTH:
+        return None
+    return text
+
+
+#: Longest Telegram chat id as text, in characters (a minus sign and 19 digits).
+TELEGRAM_CHAT_ID_MAX_LENGTH = 20
+
+# A signed integer without a plus sign, a leading zero or zero itself: `123456789` (a person) or
+# `-1001234567890` (a group). ASCII digits only, so nothing else can reach the request path or body.
+_TELEGRAM_CHAT_ID = re.compile(r"-?[1-9][0-9]*")
+
+
+def normalize_telegram_chat_id(raw: object) -> str | None:
+    """The trimmed chat id when `raw` is a valid one, else `None` (task 30.31).
+
+    Only a string counts (a JSON number or boolean is refused, so a large id never loses digits on the
+    way). One to 20 characters, a signed integer in the strict grammar above.
+    """
+    if not isinstance(raw, str):
+        return None
+    text = raw.strip()
+    if not text or len(text) > TELEGRAM_CHAT_ID_MAX_LENGTH or not text.isascii():
+        return None
+    if _TELEGRAM_CHAT_ID.fullmatch(text) is None:
         return None
     return text
 

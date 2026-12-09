@@ -115,6 +115,8 @@ ENDPOINT_TABLE: tuple[Endpoint, ...] = (
     E("POST", "/staff/tickets", TICKET_STAFF),  # a ticket opened on a customer's behalf (R26)
     E("GET", "/staff/form-config", TICKET_STAFF),  # the form for that screen (R26.2)
     E("GET", "/staff/tickets/{ticket_number}", TICKET_STAFF),
+    E("GET", "/staff/tickets/{ticket_number}/apartment-history", TICKET_STAFF),  # task 30.37, R33
+    E("GET", "/staff/apartments/history", TICKET_STAFF),  # task 30.37, R33
     E("POST", "/staff/tickets/{ticket_number}/status", TICKET_STAFF),
     E("PUT", "/staff/tickets/{ticket_number}/assigned-technician", TICKET_STAFF),
     E("POST", "/staff/tickets/{ticket_number}/history", TICKET_STAFF),
@@ -141,6 +143,10 @@ ENDPOINT_TABLE: tuple[Endpoint, ...] = (
     # --- staff: the recipients and the mode of the new-ticket e-mail (task 30.27), configuration staff only
     E("GET", "/staff/notification-settings", CONFIG_STAFF),
     E("PUT", "/staff/notification-settings", CONFIG_STAFF),
+    # --- staff: browser push (task 30.32), every ticket role, the technician included
+    E("GET", "/staff/push/config", TICKET_STAFF),
+    E("POST", "/staff/push/subscribe", TICKET_STAFF),
+    E("POST", "/staff/push/unsubscribe", TICKET_STAFF),
     E("PUT", "/staff/labels", CONFIG_STAFF),
     # --- staff: the company name and logo (R28.1), configuration staff only, the read included
     E("GET", "/staff/branding", CONFIG_STAFF),

@@ -15,6 +15,7 @@ import { useAuth } from '@/auth/AuthProvider';
 import { LanguageToggle } from '@/components/LanguageToggle';
 import { managementNav, type ManagementNavEntry } from './guards';
 import { SERVICE_NAMESPACE } from './i18n';
+import { PushToggle } from './PushToggle';
 
 function NavEntries({
   entries,
@@ -105,6 +106,7 @@ export function ManagementLayout() {
             <span className="badge">{common(`role.${user.role}`)}</span>
           </div>
           <div className="shell__actions">
+            <PushToggle />
             <LanguageToggle />
             <button
               type="button"

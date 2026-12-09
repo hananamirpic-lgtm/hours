@@ -24,7 +24,7 @@ from app.service_tickets.customer_token import mint_customer_token
 from app.service_tickets.models import Customer, ServiceSettings
 
 URL = "/api/service/staff/notification-settings"
-GOOD = {"notify_emails": ["staff@example.com"], "notify_mode": "all"}
+GOOD = {"notify_emails": ["staff@example.com"], "notify_mode": "all", "telegram_chat_ids": []}
 
 
 def _build_app(session: Session) -> FastAPI:
@@ -88,6 +88,7 @@ def _stored(session: Session) -> tuple[Any, ...] | None:
         row.photo_upload_enabled,
         row.notify_emails,
         row.notify_mode,
+        row.telegram_chat_ids,
     )
 
 
@@ -98,7 +99,7 @@ def test_get_reads_no_address_and_mode_all_when_no_row_exists(client: TestClient
     response = client.get(URL, headers=headers)
 
     assert response.status_code == 200
-    assert response.json() == {"notify_emails": [], "notify_mode": "all"}
+    assert response.json() == {"notify_emails": [], "notify_mode": "all", "telegram_chat_ids": []}
 
 
 def test_get_reads_the_stored_values(client: TestClient, session: Session, headers, settings_row) -> None:
@@ -108,7 +109,11 @@ def test_get_reads_the_stored_values(client: TestClient, session: Session, heade
 
     response = client.get(URL, headers=headers)
 
-    assert response.json() == {"notify_emails": ["a@example.com", "b@example.com"], "notify_mode": "urgent"}
+    assert response.json() == {
+        "notify_emails": ["a@example.com", "b@example.com"],
+        "notify_mode": "urgent",
+        "telegram_chat_ids": [],
+    }
 
 
 # --------------------------------------------------------------------------------- write
@@ -117,13 +122,17 @@ def test_get_reads_the_stored_values(client: TestClient, session: Session, heade
 def test_put_stores_the_values_and_get_reads_them_back(
     client: TestClient, session: Session, headers, settings_row
 ) -> None:
-    body = {"notify_emails": ["a@example.com", "b@example.com", "c@example.com"], "notify_mode": "urgent"}
+    body = {
+        "notify_emails": ["a@example.com", "b@example.com", "c@example.com"],
+        "notify_mode": "urgent",
+        "telegram_chat_ids": [],
+    }
 
     response = client.put(URL, json=body, headers=headers)
 
     assert response.status_code == 200
     assert response.json() == body
-    assert _stored(session) == (True, True, "a@example.com,b@example.com,c@example.com", "urgent")
+    assert _stored(session) == (True, True, "a@example.com,b@example.com,c@example.com", "urgent", "")
     assert client.get(URL, headers=headers).json() == body
 
 
@@ -132,7 +141,7 @@ def test_put_creates_the_row_when_there_is_none(client: TestClient, session: Ses
 
     assert client.put(URL, json=GOOD, headers=headers).status_code == 200
 
-    assert _stored(session) == (True, True, "staff@example.com", "all")
+    assert _stored(session) == (True, True, "staff@example.com", "all", "")
 
 
 def test_put_trims_lower_cases_and_removes_duplicates_and_blank_entries(
@@ -141,6 +150,7 @@ def test_put_trims_lower_cases_and_removes_duplicates_and_blank_entries(
     body = {
         "notify_emails": ["  Staff@Example.COM ", "", "   ", "staff@example.com", "Other@Example.com"],
         "notify_mode": "all",
+        "telegram_chat_ids": [],
     }
 
     response = client.put(URL, json=body, headers=headers)
@@ -149,8 +159,9 @@ def test_put_trims_lower_cases_and_removes_duplicates_and_blank_entries(
     assert response.json() == {
         "notify_emails": ["staff@example.com", "other@example.com"],
         "notify_mode": "all",
+        "telegram_chat_ids": [],
     }
-    assert _stored(session) == (True, True, "staff@example.com,other@example.com", "all")
+    assert _stored(session) == (True, True, "staff@example.com,other@example.com", "all", "")
 
 
 def test_an_empty_list_clears_the_recipients(
@@ -158,10 +169,10 @@ def test_an_empty_list_clears_the_recipients(
 ) -> None:
     client.put(URL, json=GOOD, headers=headers)
 
-    response = client.put(URL, json={"notify_emails": [], "notify_mode": "urgent"}, headers=headers)
+    response = client.put(URL, json={**GOOD, "notify_emails": [], "notify_mode": "urgent"}, headers=headers)
 
-    assert response.json() == {"notify_emails": [], "notify_mode": "urgent"}
-    assert _stored(session) == (True, True, "", "urgent")
+    assert response.json() == {"notify_emails": [], "notify_mode": "urgent", "telegram_chat_ids": []}
+    assert _stored(session) == (True, True, "", "urgent", "")
 
 
 def test_four_addresses_that_differ_are_refused_but_four_that_collapse_to_three_are_not(
@@ -170,14 +181,14 @@ def test_four_addresses_that_differ_are_refused_but_four_that_collapse_to_three_
     four = [f"user{n}@example.com" for n in range(4)]
     before = _stored(session)
 
-    refused = client.put(URL, json={"notify_emails": four, "notify_mode": "all"}, headers=headers)
+    refused = client.put(URL, json={**GOOD, "notify_emails": four}, headers=headers)
 
     assert (refused.status_code, _code(refused)) == (422, "too_many_notify_emails")
     assert _fields(refused) == {"notify_emails": "too_many_notify_emails"}
     assert _stored(session) == before
 
     collapsing = [*four[:3], "USER0@example.com"]
-    accepted = client.put(URL, json={"notify_emails": collapsing, "notify_mode": "all"}, headers=headers)
+    accepted = client.put(URL, json={**GOOD, "notify_emails": collapsing}, headers=headers)
 
     assert accepted.status_code == 200
     assert accepted.json()["notify_emails"] == four[:3]
@@ -204,7 +215,7 @@ def test_a_bad_address_is_refused_and_nothing_is_stored(
     before = _stored(session)
 
     response = client.put(
-        URL, json={"notify_emails": ["ok@example.com", bad], "notify_mode": "all"}, headers=headers
+        URL, json={**GOOD, "notify_emails": ["ok@example.com", bad]}, headers=headers
     )
 
     assert (response.status_code, _code(response)) == (422, "invalid_notify_email")
@@ -214,7 +225,7 @@ def test_a_bad_address_is_refused_and_nothing_is_stored(
 
 @pytest.mark.parametrize("bad", ["a@example.com", None, 7, {"a": 1}])
 def test_the_addresses_must_be_a_list(client: TestClient, headers, settings_row, bad: Any) -> None:
-    response = client.put(URL, json={"notify_emails": bad, "notify_mode": "all"}, headers=headers)
+    response = client.put(URL, json={**GOOD, "notify_emails": bad}, headers=headers)
 
     assert (response.status_code, _code(response)) == (422, "invalid_notify_email")
 
@@ -226,7 +237,7 @@ def test_a_bad_mode_is_refused_and_nothing_is_stored(
     before = _stored(session)
 
     response = client.put(
-        URL, json={"notify_emails": ["ok@example.com"], "notify_mode": bad}, headers=headers
+        URL, json={**GOOD, "notify_emails": ["ok@example.com"], "notify_mode": bad}, headers=headers
     )
 
     assert (response.status_code, _code(response)) == (422, "invalid_notify_mode")
@@ -239,7 +250,7 @@ def test_every_failing_field_is_reported_together(
 ) -> None:
     before = _stored(session)
 
-    response = client.put(URL, json={"notify_emails": ["bad"], "notify_mode": "x"}, headers=headers)
+    response = client.put(URL, json={**GOOD, "notify_emails": ["bad"], "notify_mode": "x"}, headers=headers)
 
     assert _code(response) == "invalid_notify_email"
     assert _fields(response) == {
@@ -253,10 +264,15 @@ def test_a_missing_field_is_refused_with_its_own_code(client: TestClient, header
     assert _fields(client.put(URL, json={}, headers=headers)) == {
         "notify_emails": "invalid_notify_email",
         "notify_mode": "invalid_notify_mode",
+        "telegram_chat_ids": "invalid_telegram_chat",
     }
-    assert _fields(client.put(URL, json={"notify_emails": []}, headers=headers)) == {
-        "notify_mode": "invalid_notify_mode"
-    }
+    assert _fields(
+        client.put(URL, json={"notify_emails": [], "telegram_chat_ids": []}, headers=headers)
+    ) == {"notify_mode": "invalid_notify_mode"}
+    # an older client that does not know the third field fails cleanly and stores nothing
+    assert _fields(
+        client.put(URL, json={"notify_emails": [], "notify_mode": "all"}, headers=headers)
+    ) == {"telegram_chat_ids": "invalid_telegram_chat"}
 
 
 def test_an_unknown_field_is_refused(client: TestClient, session: Session, headers, settings_row) -> None:
@@ -278,7 +294,7 @@ def test_the_other_settings_are_not_touched_and_the_form_settings_do_not_show_th
     )
     client.put(URL, json=GOOD, headers=headers)
 
-    assert _stored(session) == (False, False, "staff@example.com", "all")
+    assert _stored(session) == (False, False, "staff@example.com", "all", "")
     form = client.get("/api/service/staff/settings", headers=headers).json()
     assert form == {"settings": {"description_required": False, "photo_upload_enabled": False}}
     assert "staff@example.com" not in client.get("/api/service/staff/form-config", headers=headers).text
@@ -287,7 +303,8 @@ def test_the_other_settings_are_not_touched_and_the_form_settings_do_not_show_th
 def test_a_settings_save_does_not_reset_the_notification_values(
     client: TestClient, session: Session, headers, settings_row
 ) -> None:
-    client.put(URL, json={"notify_emails": ["a@example.com"], "notify_mode": "urgent"}, headers=headers)
+    body = {**GOOD, "notify_emails": ["a@example.com"], "notify_mode": "urgent"}
+    client.put(URL, json=body, headers=headers)
 
     client.put(
         "/api/service/staff/settings",
@@ -295,7 +312,7 @@ def test_a_settings_save_does_not_reset_the_notification_values(
         headers=headers,
     )
 
-    assert _stored(session) == (False, True, "a@example.com", "urgent")
+    assert _stored(session) == (False, True, "a@example.com", "urgent", "")
 
 
 # --------------------------------------------------------------------------------- access
@@ -347,3 +364,163 @@ def test_other_roles_a_customer_and_an_anonymous_caller_are_refused(
         )
         accounting = client.request(method, URL, json=body, headers=staff(UserRole.ACCOUNTING)[1])
         assert (accounting.status_code, _code(accounting)) == (403, "insufficient_role")
+
+
+# --------------------------------------------------------------------------------- Telegram chats (30.31)
+
+
+def test_put_stores_the_chat_ids_and_get_reads_them_back(
+    client: TestClient, session: Session, headers, settings_row
+) -> None:
+    body = {**GOOD, "telegram_chat_ids": ["123456789", "-1001234567890", "-5"]}
+
+    response = client.put(URL, json=body, headers=headers)
+
+    assert response.status_code == 200
+    assert response.json() == body
+    assert _stored(session) == (True, True, "staff@example.com", "all", "123456789,-1001234567890,-5")
+    assert client.get(URL, headers=headers).json() == body
+
+
+def test_the_chat_ids_are_trimmed_and_deduplicated_and_blank_entries_dropped(
+    client: TestClient, session: Session, headers, settings_row
+) -> None:
+    body = {**GOOD, "telegram_chat_ids": [" 42 ", "", "   ", "42", "-7"]}
+
+    response = client.put(URL, json=body, headers=headers)
+
+    assert response.json()["telegram_chat_ids"] == ["42", "-7"]
+    assert _stored(session)[4] == "42,-7"  # type: ignore[index]
+
+
+def test_an_empty_list_clears_the_chats_and_the_emails_stay(
+    client: TestClient, session: Session, headers, settings_row
+) -> None:
+    client.put(URL, json={**GOOD, "telegram_chat_ids": ["42"]}, headers=headers)
+
+    response = client.put(URL, json=GOOD, headers=headers)
+
+    assert response.json() == GOOD
+    assert _stored(session) == (True, True, "staff@example.com", "all", "")
+
+
+def test_the_longest_chat_id_is_twenty_characters(client: TestClient, headers, settings_row) -> None:
+    longest = "-" + "1" * 19
+
+    assert client.put(URL, json={**GOOD, "telegram_chat_ids": [longest]}, headers=headers).status_code == 200
+    refused = client.put(URL, json={**GOOD, "telegram_chat_ids": ["1" + longest]}, headers=headers)
+
+    assert (refused.status_code, _code(refused)) == (422, "invalid_telegram_chat")
+
+
+def test_four_chats_that_differ_are_refused_but_four_that_collapse_to_three_are_not(
+    client: TestClient, session: Session, headers, settings_row
+) -> None:
+    before = _stored(session)
+
+    refused = client.put(
+        URL, json={**GOOD, "telegram_chat_ids": ["1", "2", "3", "-4"]}, headers=headers
+    )
+
+    assert (refused.status_code, _code(refused)) == (422, "too_many_telegram_chats")
+    assert _fields(refused) == {"telegram_chat_ids": "too_many_telegram_chats"}
+    assert _stored(session) == before
+
+    accepted = client.put(URL, json={**GOOD, "telegram_chat_ids": ["1", "2", "3", " 1"]}, headers=headers)
+
+    assert accepted.status_code == 200
+    assert accepted.json()["telegram_chat_ids"] == ["1", "2", "3"]
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "abc",
+        "12.5",
+        "0",
+        "-0",
+        "007",
+        "+5",
+        "1e5",
+        "-",
+        "--1",
+        "12 34",
+        "1,2",
+        "@channel",
+        "12\n34",
+        "\u0661\u0662\u0663",  # Arabic-Indic digits
+        "\uff11\uff12",  # full-width digits
+        "1" * 21,
+        5,
+        True,
+        None,
+        ["1"],
+        {"id": 1},
+    ],
+)
+def test_a_bad_chat_id_is_refused_and_nothing_is_stored(
+    client: TestClient, session: Session, headers, settings_row, bad: Any
+) -> None:
+    before = _stored(session)
+
+    response = client.put(URL, json={**GOOD, "telegram_chat_ids": ["42", bad]}, headers=headers)
+
+    assert (response.status_code, _code(response)) == (422, "invalid_telegram_chat")
+    assert _fields(response) == {"telegram_chat_ids": "invalid_telegram_chat"}
+    assert _stored(session) == before
+
+
+@pytest.mark.parametrize("bad", ["42", None, 7, {"a": 1}])
+def test_the_chat_ids_must_be_a_list(client: TestClient, headers, settings_row, bad: Any) -> None:
+    response = client.put(URL, json={**GOOD, "telegram_chat_ids": bad}, headers=headers)
+
+    assert (response.status_code, _code(response)) == (422, "invalid_telegram_chat")
+
+
+def test_the_chat_errors_are_reported_together_with_the_other_fields(
+    client: TestClient, session: Session, headers, settings_row
+) -> None:
+    before = _stored(session)
+
+    response = client.put(
+        URL, json={"notify_emails": ["bad"], "notify_mode": "x", "telegram_chat_ids": ["x"]}, headers=headers
+    )
+
+    assert _fields(response) == {
+        "notify_emails": "invalid_notify_email",
+        "notify_mode": "invalid_notify_mode",
+        "telegram_chat_ids": "invalid_telegram_chat",
+    }
+    assert _stored(session) == before
+
+
+def test_a_form_settings_save_keeps_the_chats_and_the_chats_are_not_in_a_form_response(
+    client: TestClient, session: Session, headers, settings_row
+) -> None:
+    client.put(URL, json={**GOOD, "telegram_chat_ids": ["987654321"]}, headers=headers)
+
+    client.put(
+        "/api/service/staff/settings",
+        json={"description_required": False, "photo_upload_enabled": True},
+        headers=headers,
+    )
+
+    assert _stored(session) == (False, True, "staff@example.com", "all", "987654321")
+    assert "987654321" not in client.get("/api/service/staff/settings", headers=headers).text
+    assert "987654321" not in client.get("/api/service/staff/form-config", headers=headers).text
+
+
+def test_a_technician_cannot_read_or_write_the_chats(
+    client: TestClient, session: Session, staff, settings_row
+) -> None:
+    tech = staff(UserRole.TECHNICIAN)[1]
+    client.put(URL, json={**GOOD, "telegram_chat_ids": ["987654321"]}, headers=staff()[1])
+    before = _stored(session)
+
+    read = client.get(URL, headers=tech)
+    write = client.put(URL, json={**GOOD, "telegram_chat_ids": ["1"]}, headers=tech)
+
+    for response in (read, write):
+        assert (response.status_code, _code(response)) == (403, "insufficient_role")
+        assert "987654321" not in response.text
+    assert _stored(session) == before

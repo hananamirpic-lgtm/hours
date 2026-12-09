@@ -89,6 +89,8 @@
       },
       "filters": {
         "title": "Search my tickets",
+        "toggle": "Search requests",
+        "toggleActive": "Search requests (filters on)",
         "dateFrom": "From date",
         "dateTo": "To date",
         "allCategories": "All categories",
@@ -186,6 +188,15 @@
   },
   "management": {
     "title": "Service ticket management",
+    "push": {
+      "label": "Browser alerts",
+      "on": "Browser alerts: On",
+      "off": "Browser alerts: Off",
+      "unsupported": "This browser cannot show alerts. Try a current version of Chrome, Edge, Firefox or Safari.",
+      "needsInstall": "On iPhone, add this site to the Home Screen first, then open it from there and turn alerts on.",
+      "notConfigured": "Browser alerts are not set up on the server.",
+      "denied": "Alerts are blocked for this site. Allow notifications in the site settings of the browser, then reload the page."
+    },
     "nav": {
       "label": "Service ticket navigation",
       "dashboard": "Dashboard",
@@ -386,6 +397,14 @@
           "count": "Selected: {{selected}} (up to {{max}})",
           "done": "Done"
         }
+      },
+      "issueHistory": {
+        "button": "Issue history",
+        "title": "Issue history",
+        "intro": "Other tickets of the same apartment, newest first. Newer tickets are included.",
+        "close": "Close",
+        "loadError": "Could not load the issue history.",
+        "empty": "No other tickets for this apartment"
       }
     },
     "newTicket": {
@@ -457,7 +476,7 @@
         "updated": "The customer details were saved.",
         "fullNameHint": "1 to 100 characters",
         "cityHint": "Up to 100 characters",
-        "apartmentHint": "Up to 20 characters",
+        "apartmentHint": "Digits only, up to 6",
         "settlementHint": "Optional. Choose a settlement from the list.",
         "settlementNone": "No settlement",
         "settlementInactive": "{{name}} (inactive)",
@@ -512,6 +531,23 @@
       "exportError": "Could not prepare the file. Try again.",
       "columns": {
         "parts": "Parts replaced"
+      },
+      "viewsLabel": "Report views",
+      "views": {
+        "report": "Ticket report",
+        "apartment": "Apartment history"
+      },
+      "apartment": {
+        "title": "Apartment history",
+        "subtitle": "The tickets of one apartment, newest first. Choose the settlement and enter the apartment number.",
+        "formLabel": "Apartment history search",
+        "settlement": "Settlement",
+        "settlementChoose": "Choose a settlement",
+        "city": "Settlement (city)",
+        "apartment": "Apartment",
+        "search": "Search",
+        "empty": "No tickets were found for this apartment.",
+        "loadError": "Could not load the apartment history."
       }
     },
     "settings": {
@@ -651,14 +687,18 @@
       },
       "notifications": {
         "title": "Notifications",
-        "subtitle": "An e-mail to staff when a resident opens a new ticket.",
+        "subtitle": "An alert to staff when a resident opens a new ticket: e-mail, Telegram and browser alerts.",
         "emailsLegend": "E-mail addresses",
         "emailsHint": "Up to 3 addresses. Clear a field to remove its address.",
         "emailLabel": "E-mail address {{number}}",
-        "modeLegend": "Send an e-mail for",
+        "chatsLegend": "Telegram chats",
+        "chatsHint": "Up to 3 chats. Clear a field to remove its chat.",
+        "chatLabel": "Telegram chat {{number}}",
+        "chatsHelp": "Create a bot with BotFather, add it to the group, then enter the chat id here. A group id is a negative number, for example -1001234567890. Nothing is sent to Telegram while the bot token is not configured on the server, and this screen cannot show whether it is. The message never includes the resident's phone number or name.",
+        "modeLegend": "Send a notification for",
         "modeAll": "Every new ticket",
         "modeUrgent": "Urgent tickets only",
-        "help": "Nothing is sent while no address is entered. The residents' phone numbers and names are never included in the e-mail.",
+        "help": "This choice applies to e-mail, Telegram and browser alerts. Nothing is sent by e-mail while no address is entered. The residents' phone numbers and names are never included in the e-mail.",
         "saved": "The notification settings were saved.",
         "loadError": "Could not load the notification settings."
       }
@@ -703,7 +743,7 @@
     "customer_inactive": "This resident is inactive. Reactivate the resident before opening a ticket.",
     "invalid_full_name": "The full name is not valid. Enter 1 to 100 characters.",
     "invalid_city": "The settlement is not valid. Enter up to 100 characters.",
-    "invalid_apartment": "The apartment number is not valid. Enter up to 20 characters.",
+    "invalid_apartment": "Enter the apartment number: digits only, up to 6.",
     "invalid_category": "Choose an issue category from the list.",
     "invalid_description": "The description is not valid. Enter a description of up to 2000 characters.",
     "invalid_urgent": "The Urgent selection is not valid.",
@@ -755,6 +795,10 @@
     "invalid_notify_email": "Enter a valid e-mail address, for example name@example.com.",
     "too_many_notify_emails": "Enter at most 3 e-mail addresses.",
     "invalid_notify_mode": "Choose whether to send an e-mail for every new ticket or only for urgent tickets.",
+    "invalid_telegram_chat": "Enter a Telegram chat id: a whole number, for example 123456789 (a group id starts with a minus sign).",
+    "too_many_telegram_chats": "Enter at most 3 Telegram chats.",
+    "invalid_push_subscription": "Browser alerts could not be registered in this browser. Try again or use another browser.",
+    "push_not_enabled": "Browser alerts are not enabled on the server.",
     "service_unavailable": "The service is not available at the moment. Try again in a few moments.",
     "photo_storage_unavailable": "The photo could not be saved right now. Try again later."
   },

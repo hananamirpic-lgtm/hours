@@ -60,13 +60,13 @@ def failures(values: dict[str, object], settings: FormSettings = DESCRIPTION_REQ
 
 def test_valid_submission_returns_trimmed_and_normalized_values() -> None:
     clean = validate_submission(
-        good_values(city="  Haifa  ", apartment=" 12a ", phone="+972 50-123-4567", urgent=True),
+        good_values(city="  Haifa  ", apartment=" 120 ", phone="+972 50-123-4567", urgent=True),
         DESCRIPTION_REQUIRED,
         ACTIVE,
     )
     assert clean == CleanSubmission(
         city="Haifa",
-        apartment="12a",
+        apartment="120",
         phone="0501234567",
         category_id=CATEGORY_ID,
         description="The kitchen tap leaks.",
@@ -115,8 +115,8 @@ def test_an_empty_form_fails_every_required_field() -> None:
         ("city", "c" * 100, True),
         ("city", "c" * 101, False),
         ("city", "   ", False),
-        ("apartment", "a" * 20, True),
-        ("apartment", "a" * 21, False),
+        ("apartment", "1" * 6, True),
+        ("apartment", "1" * 7, False),
         ("apartment", "", False),
         ("description", "d" * 2000, True),
         ("description", "d" * 2001, False),
@@ -158,12 +158,12 @@ def test_too_long_description_fails_even_when_optional() -> None:
 
 def test_markup_is_kept_verbatim() -> None:
     clean = validate_submission(
-        good_values(city="<b>x</b>", apartment="<i>1</i>", description="  <script>alert(1)</script> &amp; "),
+        good_values(city="<b>x</b>", apartment="1", description="  <script>alert(1)</script> &amp; "),
         DESCRIPTION_REQUIRED,
         ACTIVE,
     )
     assert clean.city == "<b>x</b>"
-    assert clean.apartment == "<i>1</i>"
+    assert clean.apartment == "1"
     assert clean.description == "<script>alert(1)</script> &amp;"
 
 
@@ -537,3 +537,18 @@ def test_create_ticket_stores_the_settlement_id_the_hebrew_name_and_its_folded_k
     ticket = create_ticket(session, owner, clean, allocator=lambda _session: 10000)
 
     assert (ticket.locality_id, ticket.city, ticket.city_key) == (LOCALITY_ID, "חיפה", "חיפה")
+
+
+# --------------------------------------------------------------------------- apartment digits (task 30.36)
+@pytest.mark.parametrize("value", ["1", "123456", " 42 "])
+def test_a_new_ticket_takes_one_to_six_ascii_digits(value: str) -> None:
+    clean = validate_submission(good_values(apartment=value), DESCRIPTION_REQUIRED, ACTIVE)
+    assert clean.apartment == value.strip()
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["A", "4B", "12a", "12\u05d0", "1 2", "+5", "-5", "1234567", "\uff11\uff12", "\u0661\u0662", "", "   "],
+)
+def test_a_new_ticket_refuses_a_non_digit_apartment_with_the_apartment_code(value: str) -> None:
+    assert failures(good_values(apartment=value)) == {"apartment": error_codes.CODE_INVALID_APARTMENT}

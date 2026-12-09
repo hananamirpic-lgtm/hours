@@ -33,6 +33,7 @@ import {
   filtersFromParams,
   formatCreatedDate,
   hasActiveFilters,
+  initialSearchOpen,
   listQuery,
   listViewState,
   pageSearch,
@@ -44,6 +45,7 @@ import {
   resultAnnouncement,
   sameFilters,
   scheduleAnnouncements,
+  searchToggleState,
   shouldFallBackToFirstPage,
   statusTextKey,
   ticketPath,
@@ -429,6 +431,8 @@ function viewProps(overrides: Partial<TicketListViewProps> & { data?: TicketPage
     onSearch: NOOP,
     onClear: NOOP,
     categories: overrides.categories ?? [],
+    searchOpen: overrides.searchOpen ?? true,
+    onToggleSearch: NOOP,
     filterError: overrides.filterError ?? null,
     onRetry: NOOP,
     onRefresh: NOOP,
@@ -1023,5 +1027,64 @@ describe('TicketListScreen with filters in the address', () => {
     );
     expect(html).not.toContain('10099');
     expect(html).toContain(enService.portal.loading);
+  });
+});
+
+// --- the collapsible search (task 30.38) -----------------------------------------------------------
+
+describe('initialSearchOpen and searchToggleState', () => {
+  const parse = (search: string) => filtersFromParams(new URLSearchParams(search));
+  it('is closed by default and open when the address carries a filter', () => {
+    expect(initialSearchOpen(parse(''))).toBe(false);
+    expect(initialSearchOpen(parse('?page=2'))).toBe(false);
+    expect(initialSearchOpen(parse('?status=closed'))).toBe(true);
+    expect(initialSearchOpen(parse('?apartment=12'))).toBe(true);
+    expect(initialSearchOpen(parse('?date_from=2024-03-01'))).toBe(true);
+    expect(initialSearchOpen(parse('?category_id=c1'))).toBe(true);
+  });
+  it('shows the marker only while closed with filters active; closing does not touch the filters', () => {
+    const active = filters({ status: 'closed' });
+    expect(searchToggleState(false, EMPTY_FILTERS)).toEqual({ expanded: false, showMarker: false });
+    expect(searchToggleState(false, active)).toEqual({ expanded: false, showMarker: true });
+    expect(searchToggleState(true, active)).toEqual({ expanded: true, showMarker: false });
+    expect(active).toEqual(filters({ status: 'closed' }));
+  });
+});
+
+describe('TicketListView search toggle markup', () => {
+  it.each<[PortalLanguage]>([['en'], ['he']])('closed state in %s: button with aria attributes and no search form', (language) => {
+    const service = language === 'he' ? heService : enService;
+    const html = renderView(language, viewProps({ data: SAMPLE, searchOpen: false }));
+    const button = /<button[^>]*aria-controls="([^"]+)"[^>]*>([^<]*)<\/button>/.exec(html);
+    expect(button).not.toBeNull();
+    expect(button?.[0]).toContain('type="button"');
+    expect(button?.[0]).toContain('aria-expanded="false"');
+    expect(button?.[2]).toBe(service.portal.list.filters.toggle);
+    expect(html).toContain(`id="${button?.[1]}"`);
+    expect(html).not.toContain('role="search"');
+    expect(html).toContain(service.portal.list.newTicket);
+    expect(html).toContain(service.portal.list.refresh);
+    expect(html).toContain('<table');
+  });
+  it.each<[PortalLanguage]>([['en'], ['he']])('closed with filters on in %s: the button text carries the marker', (language) => {
+    const service = language === 'he' ? heService : enService;
+    const html = renderView(language, viewProps({ data: SAMPLE, searchOpen: false, filters: filters({ status: 'closed' }) }));
+    expect(html).toContain(`>${service.portal.list.filters.toggleActive}</button>`);
+    expect(html).not.toContain('role="search"');
+  });
+  it.each<[PortalLanguage]>([['en'], ['he']])('open state in %s: expanded, section inside the controlled element, no marker', (language) => {
+    const service = language === 'he' ? heService : enService;
+    const html = renderView(language, viewProps({ data: SAMPLE, searchOpen: true, filters: filters({ status: 'closed' }) }));
+    expect(html).toContain('aria-expanded="true"');
+    expect(html).toContain(`>${service.portal.list.filters.toggle}</button>`);
+    expect(html).not.toContain(service.portal.list.filters.toggleActive);
+    expect(html).toContain('role="search"');
+    expect(html).toContain(`aria-label="${service.portal.list.filters.title}"`);
+  });
+  it('the marker and toggle texts exist in both languages', () => {
+    expect(enService.portal.list.filters.toggle).toBe('Search requests');
+    expect(enService.portal.list.filters.toggleActive).toBe('Search requests (filters on)');
+    expect(heService.portal.list.filters.toggle).toBe('חיפוש קריאות');
+    expect(heService.portal.list.filters.toggleActive).toBe('חיפוש קריאות (מסננים פעילים)');
   });
 });

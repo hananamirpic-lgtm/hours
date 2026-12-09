@@ -1,5 +1,6 @@
-// View model of the Notifications screen (task 30.28; R32.1 to R32.3, R23.12): up to three recipient e-mail
-// addresses and the mode of the new-ticket e-mail. Pure: no React, no DOM, no i18n instance, no network.
+// View model of the Notifications screen (tasks 30.28 and 30.33; R32.1 to R32.3, R32.10 to R32.12, R23.12): up to
+// three recipient e-mail addresses, up to three Telegram chat ids and the one mode shared by e-mail, Telegram and
+// browser alerts. Pure: no React, no DOM, no i18n instance, no network.
 //
 // The server stays the authority for every rule: the address grammar, trimming, lower-casing, de-duplication, the
 // limit of three distinct addresses and the two modes. What lives here is the draft the three inputs hold, the
@@ -12,6 +13,12 @@ export type { ErrorTextKey } from './configModel';
 
 /** The number of address inputs (R32.1: 0 to 3 addresses). */
 export const NOTIFY_SLOTS = 3;
+
+/** The number of Telegram chat id inputs (R32.10: 0 to 3 chats). */
+export const TELEGRAM_SLOTS = 3;
+
+/** The longest chat id the server accepts, and the `maxLength` of every chat input (R32.11). */
+export const TELEGRAM_CHAT_MAX_LENGTH = 20;
 
 /** The longest address the server accepts, and the `maxLength` of every input (R32.3). */
 export const NOTIFY_EMAIL_MAX_LENGTH = 254;
@@ -32,13 +39,16 @@ export function isNotifyMode(value: unknown): value is NotifyMode {
 export interface NotificationsDraft {
   /** Always `NOTIFY_SLOTS` entries. An empty text is an unused slot. */
   readonly emails: readonly string[];
+  /** Always `TELEGRAM_SLOTS` entries. An empty text is an unused slot. */
+  readonly chats: readonly string[];
   readonly mode: NotifyMode;
 }
 
 /** The draft of the settings the server holds: the stored addresses fill the first inputs, the rest stay empty. */
 export function draftFromSettings(settings: NotificationSettings): NotificationsDraft {
   const emails = Array.from({ length: NOTIFY_SLOTS }, (_, index) => settings.notify_emails[index] ?? '');
-  return { emails, mode: isNotifyMode(settings.notify_mode) ? settings.notify_mode : DEFAULT_NOTIFY_MODE };
+  const chats = Array.from({ length: TELEGRAM_SLOTS }, (_, index) => settings.telegram_chat_ids[index] ?? '');
+  return { emails, chats, mode: isNotifyMode(settings.notify_mode) ? settings.notify_mode : DEFAULT_NOTIFY_MODE };
 }
 
 /** The user typed in input `index` (0 to 2). An index outside the inputs changes nothing. */
@@ -47,28 +57,39 @@ export function draftWithEmail(draft: NotificationsDraft, index: number, value: 
   return { ...draft, emails: draft.emails.map((email, at) => (at === index ? value : email)) };
 }
 
+/** The user typed in chat input `index` (0 to 2). An index outside the inputs changes nothing. */
+export function draftWithChat(draft: NotificationsDraft, index: number, value: string): NotificationsDraft {
+  if (!Number.isInteger(index) || index < 0 || index >= draft.chats.length) return draft;
+  return { ...draft, chats: draft.chats.map((chat, at) => (at === index ? value : chat)) };
+}
+
 /** The user chose a mode. */
 export function draftWithMode(draft: NotificationsDraft, mode: NotifyMode): NotificationsDraft {
   return { ...draft, mode };
 }
 
 /**
- * The body of one Save (both members, as the server requires): every address trimmed and blank ones left out,
- * in the order of the inputs. Lower-casing, duplicates and the limit of three are the server's to decide.
+ * The body of one Save (all three members, as the server requires): every address and chat id trimmed and blank
+ * ones left out, in the order of the inputs. Lower-casing, duplicates and the limit of three are the server's to decide.
  */
 export function notificationsBody(draft: NotificationsDraft): NotificationSettings {
   return {
     notify_emails: draft.emails.map((email) => email.trim()).filter((email) => email !== ''),
     notify_mode: draft.mode,
+    telegram_chat_ids: draft.chats.map((chat) => chat.trim()).filter((chat) => chat !== ''),
   };
 }
 
 // --- errors --------------------------------------------------------------------------------------------
 
-/** The two parts of the form a refusal can belong to, in the order the screen shows them. */
-export type NotificationsFieldName = 'notify_emails' | 'notify_mode';
+/** The three parts of the form a refusal can belong to, in the order the screen shows them. */
+export type NotificationsFieldName = 'notify_emails' | 'telegram_chat_ids' | 'notify_mode';
 
-export const NOTIFICATIONS_FIELD_ORDER: readonly NotificationsFieldName[] = ['notify_emails', 'notify_mode'];
+export const NOTIFICATIONS_FIELD_ORDER: readonly NotificationsFieldName[] = [
+  'notify_emails',
+  'telegram_chat_ids',
+  'notify_mode',
+];
 
 export interface NotificationsFormErrors {
   /** The text key of each failing part. `notify_emails` belongs to the whole group of addresses. */
@@ -86,6 +107,7 @@ function isNotificationsField(name: string): name is NotificationsFieldName {
 /** The field a code of the settings belongs to when the server names none. */
 function fieldOfCode(code: string): NotificationsFieldName | null {
   if (code === 'invalid_notify_email' || code === 'too_many_notify_emails') return 'notify_emails';
+  if (code === 'invalid_telegram_chat' || code === 'too_many_telegram_chats') return 'telegram_chat_ids';
   if (code === 'invalid_notify_mode') return 'notify_mode';
   return null;
 }
@@ -123,6 +145,13 @@ export function markedEmailIndexes(draft: NotificationsDraft, errors: Notificati
   if (errors.fields.notify_emails === undefined) return [];
   const filled = draft.emails.flatMap((email, index) => (email.trim() === '' ? [] : [index]));
   return filled.length > 0 ? filled : draft.emails.map((_, index) => index);
+}
+
+/** The chat inputs the group error of the Telegram chats marks as invalid: those that hold an id, else all. */
+export function markedChatIndexes(draft: NotificationsDraft, errors: NotificationsFormErrors): readonly number[] {
+  if (errors.fields.telegram_chat_ids === undefined) return [];
+  const filled = draft.chats.flatMap((chat, index) => (chat.trim() === '' ? [] : [index]));
+  return filled.length > 0 ? filled : draft.chats.map((_, index) => index);
 }
 
 /** An edited part is no longer the refused value, so its message goes away. */

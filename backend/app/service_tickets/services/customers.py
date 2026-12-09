@@ -54,7 +54,7 @@ from app.service_tickets.error_codes import (
     CODE_INVALID_SETTLEMENT,
     CODE_PHONE_ALREADY_REGISTERED,
 )
-from app.service_tickets.grammars import CUSTOMER_PAGE_SIZE, fold_key, parse_uuid_path
+from app.service_tickets.grammars import CUSTOMER_PAGE_SIZE, fold_key, normalize_apartment, parse_uuid_path
 from app.service_tickets.models import Customer, Locality, SigninFailure
 from app.service_tickets.phone import InvalidPhone, normalize_phone, strip_search_phone_chars
 
@@ -224,8 +224,12 @@ def _validate(
     city: object,
     apartment: object,
     settlement_refused: bool = False,
+    stored_apartment: str | None = None,
 ) -> _CleanFields:
     """Normalize and check the four fields, collecting one code per failing field (R3.3, R3.5).
+
+    The apartment is optional; when given it is 1 to 6 ASCII digits (task 30.36), except that a value equal
+    to `stored_apartment` (an update that leaves a legacy value unchanged) is accepted as it is.
 
     `settlement_refused` puts `invalid_settlement` at the place of the city check: a `locality_id` was
     sent that is not an active settlement (R30.6).
@@ -249,6 +253,8 @@ def _validate(
         problems["city"] = CODE_INVALID_CITY
 
     clean_apartment, apartment_ok = _optional_text(apartment, APARTMENT_MAX_LENGTH)
+    if apartment_ok and clean_apartment is not None and clean_apartment != stored_apartment:
+        apartment_ok = normalize_apartment(clean_apartment) is not None
     if not apartment_ok:
         problems["apartment"] = CODE_INVALID_APARTMENT
 
@@ -364,12 +370,14 @@ def update_customer(
     given = locality_id is not UNSET and locality_id is not None
     settlement = _active_settlement(session, locality_id) if given else None
     keep_text = locality_id is None and isinstance(city, _Unset)
+    stored = session.get(Customer, customer_id)  # a missing customer is reported after validation
     fields = _validate(
         phone=phone,
         full_name=full_name,
         city=None if given or keep_text or isinstance(city, _Unset) else city,
         apartment=apartment,
         settlement_refused=given and settlement is None,
+        stored_apartment=stored.apartment if stored is not None else None,
     )
     customer = _load(session, customer_id)
     if _phone_taken(session, fields.phone, except_id=customer.id):

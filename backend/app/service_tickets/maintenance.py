@@ -4,6 +4,16 @@ Run by hand, never by a scheduler (manual on purpose):
 
     python -m app.service_tickets.maintenance sweep-orphans --older-than 1h            # report only
     python -m app.service_tickets.maintenance sweep-orphans --older-than 1h --delete   # report and delete
+    python -m app.service_tickets.maintenance gen-vapid-keys                           # push key pair
+
+``gen-vapid-keys``
+-----------------
+Prints a new VAPID key pair for the browser push of new tickets (task 30.32): the three lines to put in
+``.env.prod`` (``SERVICE_VAPID_PUBLIC_KEY``, ``SERVICE_VAPID_PRIVATE_KEY``, and a ``SERVICE_VAPID_SUBJECT``
+placeholder to edit). It reads and writes nothing else (no database, no object store) and prints the pair
+once: nothing is stored. The private key is a secret, the output says so, and the command is meant to be
+run by hand on a terminal that is not logged. Exit code 0, 2 for a bad command line, or 6 when the key
+library fails.
 
 ``sweep-orphans``
 -----------------
@@ -59,6 +69,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.db.session import get_session_factory
+from app.service_tickets import push
 from app.service_tickets.models import Branding, Ticket
 from app.service_tickets.photo_store import KEY_PREFIX, PhotoStore, build_client, check_key
 
@@ -67,6 +78,7 @@ EXIT_USAGE = 2
 EXIT_LISTING_FAILED = 3
 EXIT_DATABASE_FAILED = 4
 EXIT_DELETE_FAILED = 5
+EXIT_KEYGEN_FAILED = 6
 
 #: An object younger than this is never swept, so a ticket being created now keeps its photo.
 MIN_AGE = timedelta(minutes=5)
@@ -296,7 +308,37 @@ def _build_parser() -> argparse.ArgumentParser:
         help="minimum age, such as 30m, 1h or 2d (at least 5m, at most 365d)",
     )
     sweep.add_argument("--delete", action="store_true", help="delete the orphans (default: report only)")
+    commands.add_parser(
+        "gen-vapid-keys",
+        help="print a new VAPID key pair for browser push (the private key is a secret)",
+        description=(
+            "Prints a new VAPID key pair once. Put the three SERVICE_VAPID_* values in .env.prod. "
+            "The private key is a secret: do not commit it, paste it in a chat or keep it in a log."
+        ),
+    )
     return parser
+
+
+def generate_vapid_output(out: TextIO, err: TextIO) -> int:
+    """Print a new VAPID key pair in the form of the environment variables. Returns the exit code."""
+    try:
+        private_key, public_key = push.generate_vapid_keys()
+    except Exception as exc:  # the key library; never echo its message
+        print(f"error: the key pair could not be generated ({type(exc).__name__})", file=err)
+        return EXIT_KEYGEN_FAILED
+    print("# New VAPID key pair for browser push. It is shown once and is not stored anywhere.", file=out)
+    notes = (
+        "# SECRET: the private key signs every push this server sends. Keep it only in .env.prod on the",
+        "# server. Do not commit it, paste it in a chat or a ticket, or keep it in a shell history or log.",
+        "# The public key is not a secret: browsers get it from GET /api/service/staff/push/config.",
+        "# Replace the subject with a real address (mailto:) or an https: URL of yours.",
+    )
+    for note in notes:
+        print(note, file=out)
+    print(f"SERVICE_VAPID_PUBLIC_KEY={public_key}", file=out)
+    print(f"SERVICE_VAPID_PRIVATE_KEY={private_key}", file=out)
+    print("SERVICE_VAPID_SUBJECT=mailto:admin@example.com", file=out)
+    return EXIT_OK
 
 
 def main(
@@ -316,6 +358,9 @@ def main(
         args = _build_parser().parse_args(argv)
     except SystemExit as exc:  # argparse exits on a usage error (2) and on --help (0)
         return exc.code if isinstance(exc.code, int) else EXIT_USAGE
+
+    if args.command == "gen-vapid-keys":
+        return generate_vapid_output(out, err)
 
     if lister is None or store is None:
         try:

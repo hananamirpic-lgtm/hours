@@ -17,11 +17,15 @@ import {
   NOTIFY_EMAIL_MAX_LENGTH,
   NOTIFY_MODES,
   NOTIFY_SLOTS,
+  TELEGRAM_CHAT_MAX_LENGTH,
+  TELEGRAM_SLOTS,
   NO_NOTIFICATIONS_ERRORS,
   draftFromSettings,
+  draftWithChat,
   draftWithEmail,
   draftWithMode,
   firstFailingNotificationsField,
+  markedChatIndexes,
   markedEmailIndexes,
   notificationsBody,
   notificationsFormErrors,
@@ -29,7 +33,7 @@ import {
   type NotificationsDraft,
   type NotificationsFormErrors,
 } from './notificationsModel';
-import { NotificationsFormView, notificationsEmailId, notificationsFocusId } from './notificationsView';
+import { NotificationsFormView, notificationsChatId, notificationsEmailId, notificationsFocusId } from './notificationsView';
 import { NotificationsPage } from './pages/NotificationsPage';
 import en from '@/i18n/locales/en/service.json';
 import he from '@/i18n/locales/he/service.json';
@@ -38,8 +42,12 @@ const locales = { en, he };
 const LANGUAGES: readonly PortalLanguage[] = ['en', 'he'];
 const noop = (): void => undefined;
 
-const EMPTY: NotificationSettings = { notify_emails: [], notify_mode: 'all' };
-const TWO: NotificationSettings = { notify_emails: ['a@x.com', 'b@x.com'], notify_mode: 'urgent' };
+const EMPTY: NotificationSettings = { notify_emails: [], notify_mode: 'all', telegram_chat_ids: [] };
+const TWO: NotificationSettings = {
+  notify_emails: ['a@x.com', 'b@x.com'],
+  notify_mode: 'urgent',
+  telegram_chat_ids: ['-1001234567890', '42'],
+};
 
 function count(text: string, pattern: RegExp): number {
   return text.match(pattern)?.length ?? 0;
@@ -49,15 +57,23 @@ function count(text: string, pattern: RegExp): number {
 
 describe('draftFromSettings', () => {
   it('fills the first inputs with the stored addresses and leaves the rest empty', () => {
-    expect(draftFromSettings(EMPTY)).toEqual({ emails: ['', '', ''], mode: 'all' });
-    expect(draftFromSettings(TWO)).toEqual({ emails: ['a@x.com', 'b@x.com', ''], mode: 'urgent' });
-    expect(draftFromSettings({ notify_emails: ['a@x.com', 'b@x.com', 'c@x.com'], notify_mode: 'all' }).emails).toHaveLength(
-      NOTIFY_SLOTS,
-    );
+    expect(draftFromSettings(EMPTY)).toEqual({ emails: ['', '', ''], chats: ['', '', ''], mode: 'all' });
+    expect(draftFromSettings(TWO)).toEqual({
+      emails: ['a@x.com', 'b@x.com', ''],
+      chats: ['-1001234567890', '42', ''],
+      mode: 'urgent',
+    });
+    const full: NotificationSettings = {
+      notify_emails: ['a@x.com', 'b@x.com', 'c@x.com'],
+      notify_mode: 'all',
+      telegram_chat_ids: ['1', '2', '3'],
+    };
+    expect(draftFromSettings(full).emails).toHaveLength(NOTIFY_SLOTS);
+    expect(draftFromSettings(full).chats).toHaveLength(TELEGRAM_SLOTS);
   });
 
   it('falls back to "all" for a mode it does not know', () => {
-    const settings = { notify_emails: [], notify_mode: 'weekly' } as unknown as NotificationSettings;
+    const settings = { notify_emails: [], notify_mode: 'weekly', telegram_chat_ids: [] } as unknown as NotificationSettings;
     expect(draftFromSettings(settings).mode).toBe('all');
   });
 });
@@ -77,6 +93,16 @@ describe('the draft edits', () => {
     expect(draftWithEmail(draft, -1, 'x@x.com')).toBe(draft);
   });
 
+  it('changes one chat input and keeps the rest, and ignores an input that does not exist', () => {
+    const draft = draftFromSettings(TWO);
+    const next = draftWithChat(draft, 2, ' -5 ');
+    expect(next.chats).toEqual(['-1001234567890', '42', ' -5 ']);
+    expect(draft.chats).toEqual(['-1001234567890', '42', '']);
+    expect(next.emails).toBe(draft.emails);
+    expect(draftWithChat(draft, 3, '1')).toBe(draft);
+    expect(draftWithChat(draft, -1, '1')).toBe(draft);
+  });
+
   it('changes the mode', () => {
     expect(draftWithMode(draftFromSettings(EMPTY), 'urgent').mode).toBe('urgent');
   });
@@ -84,17 +110,29 @@ describe('the draft edits', () => {
 
 describe('notificationsBody', () => {
   it('trims every address, drops blank ones and keeps the order and the mode', () => {
-    const draft: NotificationsDraft = { emails: ['  a@x.com ', '   ', 'B@X.com'], mode: 'urgent' };
+    const draft: NotificationsDraft = {
+      emails: ['  a@x.com ', '   ', 'B@X.com'],
+      chats: ['  -100123 ', '', ' 7'],
+      mode: 'urgent',
+    };
     // Lower-casing is the server's: the address goes as typed after trimming.
-    expect(notificationsBody(draft)).toEqual({ notify_emails: ['a@x.com', 'B@X.com'], notify_mode: 'urgent' });
+    expect(notificationsBody(draft)).toEqual({
+      notify_emails: ['a@x.com', 'B@X.com'],
+      notify_mode: 'urgent',
+      telegram_chat_ids: ['-100123', '7'],
+    });
   });
 
-  it('sends both members even when no address is set (that turns the e-mail off)', () => {
-    expect(notificationsBody(draftFromSettings(EMPTY))).toEqual({ notify_emails: [], notify_mode: 'all' });
+  it('sends all three members even when nothing is set (that turns e-mail and Telegram off)', () => {
+    expect(notificationsBody(draftFromSettings(EMPTY))).toEqual({
+      notify_emails: [],
+      notify_mode: 'all',
+      telegram_chat_ids: [],
+    });
   });
 
   it('sends a duplicate as typed, the server removes it', () => {
-    const draft: NotificationsDraft = { emails: ['a@x.com', 'a@x.com', ''], mode: 'all' };
+    const draft: NotificationsDraft = { emails: ['a@x.com', 'a@x.com', ''], chats: ['', '', ''], mode: 'all' };
     expect(notificationsBody(draft).notify_emails).toEqual(['a@x.com', 'a@x.com']);
   });
 
@@ -120,6 +158,19 @@ describe('notificationsFormErrors', () => {
     });
   });
 
+  it('maps the Telegram codes to the group of chats', () => {
+    expect(notificationsFormErrors('invalid_telegram_chat', { telegram_chat_ids: 'invalid_telegram_chat' })).toEqual({
+      fields: { telegram_chat_ids: 'errors.invalid_telegram_chat' },
+      form: null,
+    });
+    expect(notificationsFormErrors('too_many_telegram_chats').fields).toEqual({
+      telegram_chat_ids: 'errors.too_many_telegram_chats',
+    });
+    expect(notificationsFormErrors('invalid_telegram_chat').fields).toEqual({
+      telegram_chat_ids: 'errors.invalid_telegram_chat',
+    });
+  });
+
   it('reads a code of the settings without fields as the message of its part', () => {
     expect(notificationsFormErrors('too_many_notify_emails').fields).toEqual({
       notify_emails: 'errors.too_many_notify_emails',
@@ -141,13 +192,18 @@ describe('notificationsFormErrors', () => {
   });
 
   it('finds the first failing part in screen order', () => {
-    expect(NOTIFICATIONS_FIELD_ORDER).toEqual(['notify_emails', 'notify_mode']);
+    expect(NOTIFICATIONS_FIELD_ORDER).toEqual(['notify_emails', 'telegram_chat_ids', 'notify_mode']);
     expect(firstFailingNotificationsField(NO_NOTIFICATIONS_ERRORS)).toBeNull();
     const both = notificationsFormErrors('x', { notify_mode: 'invalid_notify_mode', notify_emails: 'invalid_notify_email' });
     expect(firstFailingNotificationsField(both)).toBe('notify_emails');
     expect(firstFailingNotificationsField(notificationsFormErrors('x', { notify_mode: 'invalid_notify_mode' }))).toBe(
       'notify_mode',
     );
+    const chatAndMode = notificationsFormErrors('x', {
+      notify_mode: 'invalid_notify_mode',
+      telegram_chat_ids: 'invalid_telegram_chat',
+    });
+    expect(firstFailingNotificationsField(chatAndMode)).toBe('telegram_chat_ids');
   });
 
   it('drops the message of an edited part and keeps the other', () => {
@@ -165,7 +221,7 @@ describe('markedEmailIndexes', () => {
   });
 
   it('marks the inputs that hold an address, because the message cannot say which entry failed', () => {
-    expect(markedEmailIndexes({ emails: ['a@x.com', '', ' b '], mode: 'all' }, emailsError)).toEqual([0, 2]);
+    expect(markedEmailIndexes({ emails: ['a@x.com', '', ' b '], chats: ['', '', ''], mode: 'all' }, emailsError)).toEqual([0, 2]);
   });
 
   it('marks all of them when none holds an address', () => {
@@ -173,10 +229,25 @@ describe('markedEmailIndexes', () => {
   });
 });
 
+describe('markedChatIndexes', () => {
+  const chatsError = notificationsFormErrors('invalid_telegram_chat');
+
+  it('marks no input without an error of the chats', () => {
+    expect(markedChatIndexes(draftFromSettings(TWO), NO_NOTIFICATIONS_ERRORS)).toEqual([]);
+    expect(markedChatIndexes(draftFromSettings(TWO), notificationsFormErrors('invalid_notify_email'))).toEqual([]);
+  });
+
+  it('marks the inputs that hold a chat id, or all of them when none does', () => {
+    expect(markedChatIndexes({ emails: ['', '', ''], chats: ['-1', '', ' 2 '], mode: 'all' }, chatsError)).toEqual([0, 2]);
+    expect(markedChatIndexes(draftFromSettings(EMPTY), chatsError)).toEqual([0, 1, 2]);
+  });
+});
+
 describe('notificationsFocusId', () => {
-  it('points at the first marked address, the chosen mode, or nothing', () => {
-    const draft: NotificationsDraft = { emails: ['', 'a@x.com', ''], mode: 'urgent' };
+  it('points at the first marked address, the first marked chat, the chosen mode, or nothing', () => {
+    const draft: NotificationsDraft = { emails: ['', 'a@x.com', ''], chats: ['', '-5', ''], mode: 'urgent' };
     expect(notificationsFocusId(draft, notificationsFormErrors('invalid_notify_email'))).toBe(notificationsEmailId(1));
+    expect(notificationsFocusId(draft, notificationsFormErrors('invalid_telegram_chat'))).toBe(notificationsChatId(1));
     expect(notificationsFocusId(draft, notificationsFormErrors('invalid_notify_mode'))).toBe(
       'config-notifications-mode-urgent',
     );
@@ -220,6 +291,7 @@ function view({ draft = draftFromSettings(EMPTY), errors = NO_NOTIFICATIONS_ERRO
     errors,
     pending,
     onEmailChange: noop,
+    onChatChange: noop,
     onModeChange: noop,
     onSubmit: noop,
   });
@@ -228,22 +300,31 @@ function view({ draft = draftFromSettings(EMPTY), errors = NO_NOTIFICATIONS_ERRO
 // --- markup: the form ------------------------------------------------------------------------------------------
 
 describe('NotificationsFormView', () => {
-  it.each(LANGUAGES)('shows three labelled address inputs and the two modes (%s)', (language) => {
+  it.each(LANGUAGES)('shows three address inputs, three Telegram chat inputs and the two modes (%s)', (language) => {
     const html = render(language, view({ draft: draftFromSettings(TWO) }));
     expectNoRawKeys(html);
     expect(count(html, /<input[^>]*type="email"/g)).toBe(3);
     expect(count(html, /<input[^>]*type="radio"/g)).toBe(2);
-    expect(count(html, /<fieldset/g)).toBe(2);
-    expect(count(html, /<legend/g)).toBe(2);
+    expect(count(html, /<input[^>]*type="text"/g)).toBe(3);
+    expect(count(html, /<fieldset/g)).toBe(3);
+    expect(count(html, /<legend/g)).toBe(3);
     for (let index = 0; index < NOTIFY_SLOTS; index += 1) {
       expect(html).toContain(`<label class="field__label" for="${notificationsEmailId(index)}">`);
     }
     expect(html).toContain('value="a@x.com"');
     expect(html).toContain('value="b@x.com"');
+    expect(html).toContain('value="-1001234567890"');
+    for (let index = 0; index < TELEGRAM_SLOTS; index += 1) {
+      expect(html).toContain(`<label class="field__label" for="${notificationsChatId(index)}">`);
+    }
     const t = locales[language].management.settings.notifications;
     expect(html).toContain(t.emailsLegend);
     expect(html).toContain(t.emailLabel.replace('{{number}}', '1'));
     expect(html).toContain(t.emailLabel.replace('{{number}}', '3'));
+    expect(html).toContain(t.chatsLegend);
+    expect(html).toContain(t.chatLabel.replace('{{number}}', '1'));
+    expect(html).toContain(t.chatLabel.replace('{{number}}', '3'));
+    expect(html).toContain(t.chatsHelp.replace(/'/g, '&#x27;'));
     expect(html).toContain(t.modeLegend);
     expect(html).toContain(t.modeAll);
     expect(html).toContain(t.modeUrgent);
@@ -253,12 +334,21 @@ describe('NotificationsFormView', () => {
 
   it('uses the exact texts of the two languages', () => {
     const english = render('en', view());
-    expect(english).toContain('Send an e-mail for');
+    expect(english).toContain('Send a notification for');
+    expect(english).toContain('Telegram chat 1');
+    expect(english).toContain('BotFather');
+    expect(english).toContain('negative number');
+    expect(english).toContain('bot token is not configured on the server');
+    expect(english).toContain('never includes the resident');
     expect(english).toContain('Every new ticket');
     expect(english).toContain('Urgent tickets only');
     const hebrew = render('he', view());
     expect(hebrew).toContain('כל קריאה חדשה');
     expect(hebrew).toContain('קריאות דחופות בלבד');
+    expect(hebrew).toContain('שליחת התראה על');
+    expect(hebrew).toContain('צ׳אט בטלגרם 1');
+    expect(hebrew).toContain('BotFather');
+    expect(hebrew).toContain('מספר שלילי');
   });
 
   it.each(LANGUAGES)('types every address left to right, off, as e-mail, up to 254 characters (%s)', (language) => {
@@ -274,6 +364,21 @@ describe('NotificationsFormView', () => {
     expect(NOTIFY_EMAIL_MAX_LENGTH).toBe(254);
   });
 
+  it.each(LANGUAGES)('types every chat id left to right, off, as text with a pattern, up to 20 characters (%s)', (language) => {
+    const html = render(language, view());
+    const inputs = html.match(/<input[^>]*type="text"[^>]*>/g) ?? [];
+    expect(inputs).toHaveLength(3);
+    for (const input of inputs) {
+      expect(input).toContain('dir="ltr"');
+      expect(input).toContain('autoComplete="off"');
+      expect(input).toContain('inputMode="text"');
+      expect(input).toContain('pattern="-?[1-9][0-9]*"');
+      expect(input).toContain('maxLength="20"');
+    }
+    expect(TELEGRAM_CHAT_MAX_LENGTH).toBe(20);
+    expect(TELEGRAM_SLOTS).toBe(3);
+  });
+
   it('checks the radio of the draft mode and no other', () => {
     const urgent = render('en', view({ draft: draftFromSettings(TWO) }));
     expect(urgent).toMatch(/id="config-notifications-mode-urgent"[^>]*checked=""/);
@@ -285,8 +390,8 @@ describe('NotificationsFormView', () => {
 
   it('puts the radios in a fieldset with the legend "Send an e-mail for", sharing one name', () => {
     const html = render('en', view());
-    const modes = html.slice(html.indexOf('<legend>Send an e-mail for</legend>'));
-    expect(modes).toContain('<legend>Send an e-mail for</legend>');
+    const modes = html.slice(html.indexOf('<legend>Send a notification for</legend>'));
+    expect(modes).toContain('<legend>Send a notification for</legend>');
     expect(count(modes, /name="notify_mode"/g)).toBe(2);
   });
 
@@ -298,8 +403,8 @@ describe('NotificationsFormView', () => {
 
   it('disables the inputs, the radios and the button while saving, and says "Saving…"', () => {
     const html = render('he', view({ pending: true }));
-    // Three inputs, two radios and the button.
-    expect(count(html, /disabled=""/g)).toBe(6);
+    // Three address inputs, three chat inputs, two radios and the button.
+    expect(count(html, /disabled=""/g)).toBe(9);
     expect(html).toContain('>שומר…<');
   });
 
@@ -308,12 +413,12 @@ describe('NotificationsFormView', () => {
     expect(html).not.toContain('role="alert"');
     expect(html).not.toContain('form__error');
     expect(count(html, /aria-invalid="true"/g)).toBe(0);
-    expect(count(html, /aria-invalid="false"/g)).toBe(3);
+    expect(count(html, /aria-invalid="false"/g)).toBe(6);
   });
 
   it('marks the group, the filled inputs and ties the message to them (invalid_notify_email)', () => {
     const errors = notificationsFormErrors('invalid_notify_email', { notify_emails: 'invalid_notify_email' });
-    const html = render('en', view({ draft: { emails: ['bad', '', 'a@x.com'], mode: 'all' }, errors }));
+    const html = render('en', view({ draft: { emails: ['bad', '', 'a@x.com'], chats: ['', '', ''], mode: 'all' }, errors }));
     expect(count(html, /aria-invalid="true"/g)).toBe(2);
     expect(html).toContain('Error: Enter a valid e-mail address, for example name@example.com.');
     expect(html).toContain('id="config-notifications-emails-error"');
@@ -326,6 +431,29 @@ describe('NotificationsFormView', () => {
     const html = render('he', view({ errors }));
     expect(count(html, /aria-invalid="true"/g)).toBe(3);
     expect(html).toContain('ניתן להזין עד 3 כתובות דוא״ל.');
+    expectNoRawKeys(html);
+  });
+
+  it.each([
+    ['invalid_telegram_chat', 'Error: Enter a Telegram chat id: a whole number'],
+    ['too_many_telegram_chats', 'Error: Enter at most 3 Telegram chats.'],
+  ] as const)('marks the group, the filled chat inputs and ties the message to them (%s)', (code, text) => {
+    const errors = notificationsFormErrors(code, { telegram_chat_ids: code });
+    const draft: NotificationsDraft = { emails: ['a@x.com', '', ''], chats: ['abc', '', '-100'], mode: 'all' };
+    const html = render('en', view({ draft, errors }));
+    expect(count(html, /aria-invalid="true"/g)).toBe(2);
+    expect(html).toContain(text);
+    expect(count(html, /id="config-notifications-chats-error"/g)).toBe(1);
+    expect(html).not.toContain('id="config-notifications-emails-error"');
+    expect(html).toMatch(/<fieldset[^>]*aria-describedby="config-notifications-chats-hint config-notifications-chats-help config-notifications-chats-error"/);
+    expect(count(html, /<input[^>]*type="text"[^>]*aria-describedby="config-notifications-chats-error"/g)).toBe(2);
+    expectNoRawKeys(html);
+  });
+
+  it('marks every chat input in Hebrew when none holds an id and the group is refused', () => {
+    const html = render('he', view({ errors: notificationsFormErrors('too_many_telegram_chats') }));
+    expect(count(html, /aria-invalid="true"/g)).toBe(3);
+    expect(html).toContain('ניתן להזין עד 3 צ׳אטים של טלגרם.');
     expectNoRawKeys(html);
   });
 
@@ -348,7 +476,7 @@ describe('NotificationsFormView', () => {
   });
 
   it.each([
-    ['en', 'Nothing is sent while no address is entered.', 'phone numbers and names are never included'],
+    ['en', 'Nothing is sent by e-mail while no address is entered.', 'phone numbers and names are never included'],
     ['he', 'לא נשלח דוא״ל כל עוד לא הוזנה כתובת.', 'מספרי הטלפון והשמות של הדיירים'],
   ] as const)('explains in %s that nothing is sent without an address and that no resident data is sent', (language, first, second) => {
     const html = render(language, view());
@@ -369,7 +497,7 @@ describe('NotificationsPage', () => {
     });
     expectNoRawKeys(html);
     expect(html.match(/<h1/g)).toHaveLength(1);
-    expect(html).toContain(language === 'en' ? '<h1>Notifications</h1>' : '<h1>התראות במייל</h1>');
+    expect(html).toContain(language === 'en' ? '<h1>Notifications</h1>' : '<h1>התראות</h1>');
     expect(html).toContain('<form');
     expect(html).toContain('value="a@x.com"');
     expect(html).toContain('role="status"');
@@ -385,7 +513,14 @@ describe('NotificationsPage', () => {
 
 describe('texts', () => {
   it('has a text for every error code the screen can show, in both languages', () => {
-    const codes = ['invalid_notify_email', 'too_many_notify_emails', 'invalid_notify_mode', 'insufficient_role'];
+    const codes = [
+      'invalid_notify_email',
+      'too_many_notify_emails',
+      'invalid_notify_mode',
+      'invalid_telegram_chat',
+      'too_many_telegram_chats',
+      'insufficient_role',
+    ];
     for (const code of codes) expect(ERROR_CODES).toContain(code);
     for (const language of LANGUAGES) {
       const i18n = createPortalI18n(language);
@@ -406,6 +541,6 @@ describe('texts', () => {
       Object.keys(locales.en.management.settings.notifications).sort(),
     );
     expect(locales.en.management.nav.notifications).toBe('Notifications');
-    expect(locales.he.management.nav.notifications).toBe('התראות במייל');
+    expect(locales.he.management.nav.notifications).toBe('התראות');
   });
 });

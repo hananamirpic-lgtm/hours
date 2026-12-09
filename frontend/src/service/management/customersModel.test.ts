@@ -739,3 +739,33 @@ describe('the settlement field of CustomerFormView and the table (R30.5, R30.6)'
     expect(textOnly).toContain('<td>Haifa</td>');
   });
 });
+
+describe('the numeric Apartment field of the customer form (task 30.39)', () => {
+  const apartment = (language: PortalLanguage, value: string): string => {
+    const html = render(
+      language,
+      createElement(CustomerFormView, {
+        mode: 'edit',
+        values: { ...EMPTY_FORM_VALUES, apartment: value },
+        errors: NO_FORM_ERRORS,
+        pending: false,
+        onChange: noop,
+        onSubmit: noop,
+        onCancel: noop,
+      }),
+    );
+    return html.match(/<input[^>]*id="customer-form-apartment"[^>]*>/)?.[0] ?? '';
+  };
+
+  it.each(LANGUAGES)('asks for digits, at most 6, in %s', (language) => {
+    const input = apartment(language, '');
+    expect(input).toContain('inputMode="numeric"');
+    expect(input).toContain('pattern="[0-9]*"');
+    expect(input).toContain('maxLength="6"');
+  });
+
+  it('shows a legacy value with letters as stored and submits it unchanged', () => {
+    expect(apartment('en', '12א')).toContain('value="12א"');
+    expect(toCustomerBody({ ...EMPTY_FORM_VALUES, phone: '0501234567', fullName: 'Dana', apartment: '12א' }).apartment).toBe('12א');
+  });
+});

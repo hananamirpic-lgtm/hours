@@ -54,6 +54,9 @@ import pytest
 from fastapi import FastAPI
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
+from service_push_support import ENDPOINT as PUSH_ENDPOINT
+from service_push_support import body as push_body
+from service_push_support import config as push_config
 from sqlalchemy import Engine, event, func, select, text
 from sqlalchemy.orm import Session, sessionmaker
 from test_service_api_photo import FakePhotoStore, jpeg_bytes, png_bytes
@@ -72,7 +75,7 @@ from app.db.session import get_db
 from app.models.change_log import ChangeLog
 from app.models.user import User, UserRole
 from app.service_tickets import mount as ticket_mount
-from app.service_tickets.api import customer_router
+from app.service_tickets.api import customer_router, staff_router
 from app.service_tickets.config import ServiceConfig
 from app.service_tickets.customer_token import mint_customer_token
 from app.service_tickets.models import (
@@ -92,6 +95,7 @@ from app.service_tickets.photo_store import get_photo_store, new_logo_key
 from app.service_tickets.services.numbering import TicketNumbersExhausted
 
 API = "/api/service"
+PUSH_CONFIG = push_config()
 PASSWORD = "4321"
 PHOTO_PREFIX = "service-tickets/"
 
@@ -190,6 +194,7 @@ def _build_app(session: Session, numbers: Numbers, photos: FakePhotoStore) -> Fa
     app.dependency_overrides[customer_router.get_ticket_allocator] = lambda: numbers
     app.dependency_overrides[customer_router.get_service_config] = _config
     app.dependency_overrides[get_photo_store] = lambda: photos
+    app.dependency_overrides[staff_router.get_push_config] = lambda: PUSH_CONFIG
     return app
 
 
@@ -1148,6 +1153,44 @@ def _explicit_fixtures() -> dict[Key, list[Call]]:
         ),
     )
 
+    # apartment issue history (task 30.37, R33): read-only, reads tickets of every customer by design
+    add(
+        "GET",
+        "/staff/tickets/{ticket_number}/apartment-history",
+        Call("a ticket", 200, lambda w: on_ticket(w, w.admin, "/apartment-history")),
+        Call("as a technician", 200, lambda w: on_ticket(w, w.tech, "/apartment-history")),
+        Call(
+            "no such ticket",
+            404,
+            lambda w: as_staff(w, w.admin, "/staff/tickets/99999/apartment-history"),
+            "ticket_not_found",
+        ),
+    )
+    add(
+        "GET",
+        "/staff/apartments/history",
+        Call(
+            "by city",
+            200,
+            lambda w: as_staff(
+                w, w.admin, "/staff/apartments/history", params={"city": "Haifa", "apartment": "12"}
+            ),
+        ),
+        Call(
+            "as a technician",
+            200,
+            lambda w: as_staff(
+                w, w.tech, "/staff/apartments/history", params={"city": "Haifa", "apartment": "12"}
+            ),
+        ),
+        Call(
+            "no settlement or city",
+            422,
+            lambda w: as_staff(w, w.tech, "/staff/apartments/history", params={"apartment": "12"}),
+            "invalid_filter",
+        ),
+    )
+
     RESOLUTION = {
         "entry_text": "Replaced the washer",
         "technician_name": "Dana",
@@ -1616,7 +1659,11 @@ def _explicit_fixtures() -> dict[Key, list[Call]]:
         "/staff/notification-settings",
         Call("reads", 200, lambda w: as_staff(w, w.admin, "/staff/notification-settings")),
     )
-    notification = {"notify_emails": ["Staff@Example.com"], "notify_mode": "urgent"}
+    notification = {
+        "notify_emails": ["Staff@Example.com"],
+        "notify_mode": "urgent",
+        "telegram_chat_ids": ["-1001234567890"],
+    }
     add(
         "PUT",
         "/staff/notification-settings",
@@ -1630,6 +1677,58 @@ def _explicit_fixtures() -> dict[Key, list[Call]]:
                 w, w.ops, "/staff/notification-settings", json={**notification, "notify_emails": ["x"]}
             ),
             "invalid_notify_email",
+        ),
+        Call(
+            "a bad chat id",
+            422,
+            lambda w: as_staff(
+                w, w.ops, "/staff/notification-settings", json={**notification, "telegram_chat_ids": ["x"]}
+            ),
+            "invalid_telegram_chat",
+        ),
+    )
+    # ------------------------------------------------------------------ browser push (task 30.32)
+    add(
+        "GET",
+        "/staff/push/config",
+        Call("reads", 200, lambda w: as_staff(w, w.admin, "/staff/push/config")),
+        Call("a technician", 200, lambda w: as_staff(w, w.tech, "/staff/push/config")),
+    )
+    add(
+        "POST",
+        "/staff/push/subscribe",
+        Call(
+            "a technician subscribes",
+            204,
+            lambda w: as_staff(w, w.tech, "/staff/push/subscribe", json=push_body()),
+        ),
+        Call(
+            "an admin takes the endpoint over",
+            204,
+            lambda w: as_staff(w, w.admin, "/staff/push/subscribe", json=push_body()),
+        ),
+        Call(
+            "a host that is no push service",
+            422,
+            lambda w: as_staff(
+                w, w.admin, "/staff/push/subscribe", json=push_body("https://internal.example.com/x")
+            ),
+            "invalid_push_subscription",
+        ),
+    )
+    add(
+        "POST",
+        "/staff/push/unsubscribe",
+        Call(
+            "removes it",
+            204,
+            lambda w: as_staff(w, w.admin, "/staff/push/unsubscribe", json={"endpoint": PUSH_ENDPOINT}),
+        ),
+        Call(
+            "no endpoint",
+            422,
+            lambda w: as_staff(w, w.admin, "/staff/push/unsubscribe", json={}),
+            "invalid_push_subscription",
         ),
     )
     add(
@@ -1687,6 +1786,7 @@ def _explicit_fixtures() -> dict[Key, list[Call]]:
             "invalid_token",
         ),
     )
+
     # ------------------------------------------------------------------ public branding (R28.8): no token
     def public_logo(w: World, *, present: bool = True, stored: bool = True) -> Req:
         w.set_logo(present=present, stored=stored)

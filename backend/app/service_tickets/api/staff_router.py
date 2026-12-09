@@ -32,7 +32,7 @@ from contextlib import contextmanager
 from http import HTTPStatus
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from pydantic import BaseModel, ConfigDict
 from python_multipart.exceptions import FormParserError
 from sqlalchemy import select
@@ -40,6 +40,8 @@ from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.api.deps import SettingsDep
+from app.service_tickets import push
 from app.service_tickets.api import branding_form
 from app.service_tickets.api.customer_router import (
     FileParts,
@@ -87,22 +89,26 @@ from app.service_tickets.error_codes import (
     CODE_INVALID_PART_NAME_EN,
     CODE_INVALID_PART_NAME_HE,
     CODE_INVALID_PHONE,
+    CODE_INVALID_PUSH_SUBSCRIPTION,
     CODE_INVALID_SETTLEMENT,
     CODE_INVALID_SETTLEMENT_NAME_EN,
     CODE_INVALID_SETTLEMENT_NAME_HE,
     CODE_INVALID_TARGET_STATUS,
     CODE_INVALID_TECHNICIAN_NAME,
+    CODE_INVALID_TELEGRAM_CHAT,
     CODE_INVALID_TICKET_NUMBER,
     CODE_INVALID_TRANSITION,
     CODE_LAST_ACTIVE_CATEGORY,
     CODE_PART_NOT_FOUND,
     CODE_PART_REQUIRED,
     CODE_PHONE_ALREADY_REGISTERED,
+    CODE_PUSH_NOT_ENABLED,
     CODE_RESOLUTION_REQUIRED,
     CODE_SETTLEMENT_NOT_FOUND,
     CODE_TICKET_NOT_FOUND,
     CODE_TICKET_STATUS_CHANGED,
     CODE_TOO_MANY_NOTIFY_EMAILS,
+    CODE_TOO_MANY_TELEGRAM_CHATS,
     CODE_UNKNOWN_FIELD,
 )
 from app.service_tickets.grammars import (
@@ -128,6 +134,8 @@ from app.service_tickets.models import (
 )
 from app.service_tickets.photo_store import PhotoStore
 from app.service_tickets.schemas import (
+    ApartmentHistoryPage,
+    ApartmentHistoryRow,
     AssignedTechnicianRequest,
     BrandingInfo,
     CategoryCount,
@@ -161,6 +169,9 @@ from app.service_tickets.schemas import (
     PartRecord,
     PartRef,
     PartUpdateRequest,
+    PushConfigResponse,
+    PushSubscribeRequest,
+    PushUnsubscribeRequest,
     ReportResponse,
     ReportTicketPage,
     ReportTicketRow,
@@ -172,12 +183,15 @@ from app.service_tickets.schemas import (
     StaffTicketRow,
     StatusChangeRequest,
     StatusCounts,
+    TicketApartmentHistory,
 )
+from app.service_tickets.services import apartment_history as apartment_history_service
 from app.service_tickets.services import config_admin as config_service
 from app.service_tickets.services import customers as customer_service
 from app.service_tickets.services import dashboard as dashboard_service
 from app.service_tickets.services import history as history_service
 from app.service_tickets.services import lifecycle, report_export, ticket_queries
+from app.service_tickets.services import push_subscriptions as push_service
 from app.service_tickets.services import reports as reports_service
 from app.service_tickets.services.cancellation import Cancellation
 from app.service_tickets.services.config_admin import (
@@ -275,6 +289,12 @@ _ERROR_STATUS: dict[str, HTTPStatus] = {
     CODE_INVALID_NOTIFY_EMAIL: HTTPStatus.UNPROCESSABLE_ENTITY,
     CODE_TOO_MANY_NOTIFY_EMAILS: HTTPStatus.UNPROCESSABLE_ENTITY,
     CODE_INVALID_NOTIFY_MODE: HTTPStatus.UNPROCESSABLE_ENTITY,
+    # Telegram chat settings (task 30.31, R32)
+    CODE_INVALID_TELEGRAM_CHAT: HTTPStatus.UNPROCESSABLE_ENTITY,
+    CODE_TOO_MANY_TELEGRAM_CHATS: HTTPStatus.UNPROCESSABLE_ENTITY,
+    # browser push (task 30.32, R32)
+    CODE_INVALID_PUSH_SUBSCRIPTION: HTTPStatus.UNPROCESSABLE_ENTITY,
+    CODE_PUSH_NOT_ENABLED: HTTPStatus.CONFLICT,
     CODE_UNKNOWN_FIELD: HTTPStatus.UNPROCESSABLE_ENTITY,
 }
 
@@ -291,7 +311,9 @@ def _http_error(error: Exception) -> Exception:
     if status is None:
         return error
     fields: dict[str, str] | None = None
-    if isinstance(error, HistoryValidationError | CustomerValidationError | ConfigValidationError):
+    if isinstance(
+        error, HistoryValidationError | CustomerValidationError | ConfigValidationError | push.PushError
+    ):
         fields = error.fields
     elif isinstance(error, DuplicateName):
         fields = {name: code for name in error.fields}  # the clashing languages
@@ -314,6 +336,7 @@ def _domain_errors(session: Session) -> Iterator[None]:
         CustomerError,
         ConfigError,
         ExportTooLarge,
+        push.PushError,
     ) as error:
         session.rollback()
         mapped = _http_error(error)
@@ -393,6 +416,20 @@ def _staff_page_out(page: StaffTicketPageView) -> StaffTicketPage:
         page=page.page,
         page_size=page.page_size,
         total=page.total,
+    )
+
+
+def _apartment_row_out(row: apartment_history_service.ApartmentHistoryRowView) -> ApartmentHistoryRow:
+    return ApartmentHistoryRow(
+        ticket_number=row.ticket_number,
+        created_date=row.created_date,
+        category=_category_out(row.category),
+        status=row.status,  # type: ignore[arg-type]  # the column check constraint holds the four values
+        urgent=row.urgent,
+        city=row.city,
+        locality=_locality_out(row.locality),
+        apartment=row.apartment,
+        parts=[PartRef(id=part.id, name_he=part.name_he, name_en=part.name_en) for part in row.parts],
     )
 
 
@@ -592,6 +629,43 @@ async def open_ticket_for_customer(
         )
     finally:
         await form.close()
+
+
+@router.get("/apartments/history", response_model=ApartmentHistoryPage)
+def get_apartment_history(
+    session: ServiceSession,
+    locality_id: Annotated[str | None, Query()] = None,
+    city: Annotated[str | None, Query()] = None,
+    apartment: Annotated[str | None, Query()] = None,
+    page: Annotated[str | None, Query()] = None,
+) -> ApartmentHistoryPage:
+    """Every ticket of one apartment, newest first, 25 per page (task 30.37, R33.2). The settlement is
+    `locality_id` or, for older tickets, the `city` text; the apartment is an exact match, any case."""
+    with _domain_errors(session):
+        page_number = parse_page(page)
+        result = apartment_history_service.get_apartment_history(
+            session,
+            locality_id=_locality_filter(locality_id),
+            city=city,
+            apartment=apartment,
+            page=page_number,
+        )
+    return ApartmentHistoryPage(
+        items=[_apartment_row_out(row) for row in result.items],
+        page=result.page,
+        page_size=result.page_size,
+        total=result.total,
+    )
+
+
+@router.get("/tickets/{ticket_number}/apartment-history", response_model=TicketApartmentHistory)
+def get_ticket_apartment_history(ticket_number: str, session: ServiceSession) -> TicketApartmentHistory:
+    """The earlier tickets of the same apartment as this ticket, newest first, at most 50 (R33.2)."""
+    with _domain_errors(session):
+        rows = apartment_history_service.get_ticket_apartment_history(
+            session, _ticket_number_in_path(ticket_number)
+        )
+    return TicketApartmentHistory(items=[_apartment_row_out(row) for row in rows])
 
 
 @router.get("/tickets/{ticket_number}", response_model=StaffTicketDetail)
@@ -1120,6 +1194,7 @@ def _notification_settings_out(settings: config_service.NotificationSettings) ->
     return NotificationSettingsResponse(
         notify_emails=list(settings.emails),
         notify_mode=settings.mode,  # type: ignore[arg-type]  # `all` or `urgent`, checked by the service
+        telegram_chat_ids=list(settings.telegram_chat_ids),
     )
 
 
@@ -1143,16 +1218,87 @@ def get_notification_settings(session: ServiceSession) -> NotificationSettingsRe
 def update_notification_settings(
     body: NotificationSettingsRequest, session: ServiceSession
 ) -> NotificationSettingsResponse:
-    """Replace the recipients and the mode. 422 `invalid_notify_email`, `too_many_notify_emails` or
-    `invalid_notify_mode` under `fields.notify_emails` and `fields.notify_mode`; nothing is stored then
+    """Replace the recipients, the Telegram chats and the mode. 422 `invalid_notify_email`,
+    `too_many_notify_emails`, `invalid_telegram_chat`, `too_many_telegram_chats` or `invalid_notify_mode`
+    under `fields.notify_emails`, `fields.telegram_chat_ids` and `fields.notify_mode`; nothing is stored then
     (R32.2, R32.3)."""
     with _domain_errors(session):
         settings = config_service.update_notification_settings(
-            session, emails=body.notify_emails, mode=body.notify_mode
+            session,
+            emails=body.notify_emails,
+            mode=body.notify_mode,
+            telegram_chat_ids=body.telegram_chat_ids,
         )
         out = _notification_settings_out(settings)
     session.commit()
     return out
+
+
+# --------------------------------------------------------------------------------- browser push
+# Task 30.32 (Requirement 32). Open to every Ticket_Staff role, technicians included: each staff member
+# registers their own browsers. The owner of a subscription is the principal, never the body.
+
+
+def get_push_config(settings: SettingsDep) -> push.PushConfig | None:
+    """The VAPID configuration, or `None` while push is off. A dependency so that tests can choose it."""
+    return push.PushConfig.from_settings(settings)
+
+
+PushConfigDep = Annotated[push.PushConfig | None, Depends(get_push_config)]
+
+
+@router.get("/push/config", response_model=PushConfigResponse)
+def get_push_settings(config: PushConfigDep) -> PushConfigResponse:
+    """Whether browser push is on and the public VAPID key a browser needs as `applicationServerKey`.
+    `{enabled: false, public_key: ""}` while the server has no key pair (R32). No secret is in the answer."""
+    if config is None:
+        return PushConfigResponse(enabled=False, public_key="")
+    return PushConfigResponse(enabled=True, public_key=config.public_key)
+
+
+@router.post("/push/subscribe", status_code=HTTPStatus.NO_CONTENT, response_class=Response)
+def push_subscribe(
+    body: PushSubscribeRequest,
+    session: ServiceSession,
+    principal: StaffPrincipalDep,
+    config: PushConfigDep,
+    user_agent: Annotated[str | None, Header()] = None,
+) -> Response:
+    """Register the caller's browser. 409 `push_not_enabled` while push is off; 422
+    `invalid_push_subscription` under `fields.endpoint` and/or `fields.keys` for a subscription the server
+    will not POST to (not an `https` URL on a known push service, a malformed key). The caller's 11th
+    subscription drops their oldest, and an endpoint another user registered is re-assigned to the caller. No
+    body in the answer."""
+    with _domain_errors(session):
+        if config is None:
+            raise push.PushError(CODE_PUSH_NOT_ENABLED)
+        clean = push.validate_subscription(body.endpoint, body.keys)
+        push_service.subscribe(
+            session,
+            username=principal.username,
+            role=principal.role.value,
+            clean=clean,
+            user_agent=push.clean_user_agent(user_agent),
+        )
+    session.commit()
+    return Response(status_code=HTTPStatus.NO_CONTENT)
+
+
+@router.post("/push/unsubscribe", status_code=HTTPStatus.NO_CONTENT, response_class=Response)
+def push_unsubscribe(
+    body: PushUnsubscribeRequest, session: ServiceSession, principal: StaffPrincipalDep
+) -> Response:
+    """Remove the caller's own subscription for the endpoint. Another user's is never touched, and the answer
+    is 204 whether or not one existed. Works while push is off, so a browser can always clean up."""
+    with _domain_errors(session):
+        endpoint = body.endpoint
+        if not isinstance(endpoint, str) or not 1 <= len(endpoint) <= push.ENDPOINT_MAX_CHARS:
+            raise push.PushError(
+                CODE_INVALID_PUSH_SUBSCRIPTION, {"endpoint": CODE_INVALID_PUSH_SUBSCRIPTION}
+            )
+        push_service.unsubscribe(session, username=principal.username, endpoint=endpoint)
+    session.commit()
+    return Response(status_code=HTTPStatus.NO_CONTENT)
 
 
 @router.put("/labels", response_model=LabelsResponse, dependencies=[Depends(config_staff_principal)])

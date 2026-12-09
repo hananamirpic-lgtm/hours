@@ -84,12 +84,12 @@ def seed(session: Session, default_password_hash: str):
 
 def test_create_stores_normalized_phone_trimmed_fields_and_the_initial_password(session: Session) -> None:
     view = create_customer(
-        session, phone="+972 50-555-6677", full_name="  Avi Cohen \n", city=" Haifa ", apartment=" 4B "
+        session, phone="+972 50-555-6677", full_name="  Avi Cohen \n", city=" Haifa ", apartment=" 45 "
     )
     row = _row(session, view.id)
 
-    assert (view.phone, view.full_name, view.city, view.apartment) == (PHONE, "Avi Cohen", "Haifa", "4B")
-    assert (row.phone, row.full_name, row.city, row.apartment) == (PHONE, "Avi Cohen", "Haifa", "4B")
+    assert (view.phone, view.full_name, view.city, view.apartment) == (PHONE, "Avi Cohen", "Haifa", "45")
+    assert (row.phone, row.full_name, row.city, row.apartment) == (PHONE, "Avi Cohen", "Haifa", "45")
     assert row.full_name_key == fold_key("Avi Cohen")
     assert row.is_active is True
     assert row.must_change_password is True
@@ -163,7 +163,7 @@ def test_empty_or_non_text_full_name_is_invalid(session: Session, name: object) 
 
 @pytest.mark.parametrize(
     ("field", "limit", "code"),
-    [("city", 100, "invalid_city"), ("apartment", 20, "invalid_apartment")],
+    [("city", 100, "invalid_city")],
 )
 def test_city_and_apartment_limits(session: Session, field: str, limit: int, code: str) -> None:
     at_limit = create_customer(session, phone=PHONE, full_name="A", **{field: "x" * limit})
@@ -200,7 +200,7 @@ def test_every_failing_field_gets_its_own_code_in_reading_order(session: Session
 
 def test_only_the_failing_fields_are_reported(session: Session) -> None:
     with pytest.raises(CustomerValidationError) as raised:
-        create_customer(session, phone=PHONE, full_name="A", city="c" * 101, apartment="ok")
+        create_customer(session, phone=PHONE, full_name="A", city="c" * 101, apartment="12")
     assert raised.value.fields == {"city": "invalid_city"}
     assert raised.value.code == "invalid_city"
 
@@ -630,3 +630,63 @@ def test_search_of_only_separators_matches_everything_like_an_empty_phone_fragme
     assert list_customers(session, search=" - ()").total == 2
     assert list_customers(session, search="").total == 2
     assert list_customers(session, search=None).total == 2
+
+
+# --------------------------------------------------------------------------- apartment digits (task 30.36)
+LEGACY = "12\u05d0"
+BAD_APARTMENTS = ["A", "4B", "12a", LEGACY, "1 2", "+5", "-5", "1234567", "\uff11\uff12", "\u0661\u0662"]
+
+
+@pytest.mark.parametrize("value", ["1", "123456", " 77 "])
+def test_create_takes_one_to_six_ascii_digits(session: Session, value: str) -> None:
+    view = create_customer(session, phone=PHONE, full_name="A", apartment=value)
+    assert view.apartment == value.strip()
+
+
+@pytest.mark.parametrize("value", BAD_APARTMENTS)
+def test_create_refuses_a_non_digit_apartment(session: Session, value: str) -> None:
+    with pytest.raises(CustomerValidationError) as raised:
+        create_customer(session, phone=PHONE, full_name="A", apartment=value)
+    assert raised.value.fields == {"apartment": "invalid_apartment"}
+    assert _count(session, Customer) == 0
+
+
+def test_edit_takes_digits_and_clears_with_blank(session: Session) -> None:
+    created = create_customer(session, phone=PHONE, full_name="A", apartment="1")
+    edit = {"phone": PHONE, "full_name": "A"}
+    assert update_customer(session, created.id, **edit, apartment="123456").apartment == "123456"
+    assert update_customer(session, created.id, **edit, apartment=" ").apartment is None
+
+
+@pytest.mark.parametrize("value", BAD_APARTMENTS)
+def test_edit_refuses_a_changed_non_digit_apartment(session: Session, seed, value: str) -> None:
+    row = seed("Legacy", PHONE, apartment="5")
+    with pytest.raises(CustomerValidationError) as raised:
+        update_customer(session, row.id, phone=PHONE, full_name="Legacy", apartment=value)
+    assert raised.value.fields == {"apartment": "invalid_apartment"}
+    assert _row(session, row.id).apartment == "5"
+
+
+@pytest.mark.parametrize("legacy", [LEGACY, "4B", "x" * 20])
+def test_edit_accepts_an_unchanged_legacy_apartment(session: Session, seed, legacy: str) -> None:
+    row = seed("Legacy", PHONE, apartment=legacy)
+    edited = update_customer(session, row.id, phone=PHONE, full_name="Renamed", apartment=legacy)
+    assert edited.apartment == legacy
+    assert _row(session, row.id).apartment == legacy
+    # An unchanged value with surrounding spaces is still the same value after trimming.
+    again = update_customer(session, row.id, phone=PHONE, full_name="Renamed 2", apartment=f" {legacy} ")
+    assert again.apartment == legacy
+
+
+def test_edit_changing_a_legacy_apartment_to_another_legacy_value_is_refused(session: Session, seed) -> None:
+    row = seed("Legacy", PHONE, apartment=LEGACY)
+    with pytest.raises(CustomerValidationError):
+        update_customer(session, row.id, phone=PHONE, full_name="Legacy", apartment="4B")
+    # ... and to digits it is accepted.
+    assert update_customer(session, row.id, phone=PHONE, full_name="Legacy", apartment="12").apartment == "12"
+
+
+def test_legacy_apartments_are_still_read(session: Session, seed) -> None:
+    row = seed("Legacy", PHONE, apartment=LEGACY)
+    assert get_customer(session, row.id).apartment == LEGACY
+    assert [c.apartment for c in list_customers(session).items] == [LEGACY]

@@ -1,8 +1,9 @@
 """The `svc_` tables of the service-ticket feature.
 
 A mapping onto the tables migrations 0011 to 0013 create, not a definition of them: the same
-relationship every model in `app.models` has to its migration. Eleven tables, all prefixed `svc_`
-(seven from 0011, four from 0013: `svc_localities`, `svc_parts`, `svc_ticket_parts`, `svc_branding`).
+relationship every model in `app.models` has to its migration. Twelve tables, all prefixed `svc_`
+(seven from 0011, four from 0013: `svc_localities`, `svc_parts`, `svc_ticket_parts`, `svc_branding`, and
+`svc_push_subscriptions` from 0017).
 Relations exist only between `svc_` tables, and every one of them is `RESTRICT` except the link from
 `svc_ticket_parts` to its ticket, which is `CASCADE` (a link has no life of its own). Nothing here
 references `users`, `employees`, `sites` or any other existing table (Requirement 20.2); the Hours
@@ -442,6 +443,13 @@ class ServiceSettings(Base):
         Text, nullable=False, default="all", server_default=text("'all'")
     )
 
+    #: The Telegram chats of the new-ticket message (task 30.31): at most three chat ids (signed integers,
+    #: a group's is negative) joined by a comma, or the empty string for none. Added by migration 0016.
+    #: Never part of a customer response.
+    telegram_chat_ids: Mapped[str] = mapped_column(
+        Text, nullable=False, default="", server_default=text("''")
+    )
+
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=_utcnow, server_default=func.now(), onupdate=_utcnow
     )
@@ -531,3 +539,45 @@ class SigninFailure(Base):
 
     def __repr__(self) -> str:
         return f"SigninFailure(at={self.failed_at})"
+
+
+class PushSubscription(Base):
+    """One browser push subscription of a staff member (task 30.32, Requirement 32), added by migration 0017.
+
+    `username` and `role` come from the staff principal of the request that registered it, never from the
+    request body. `endpoint` is unique: an endpoint is one browser profile, so it belongs to one user at a
+    time (a second user who registers it takes it over). The three subscription fields are secrets of the
+    staff setup: they are never logged and never returned by any endpoint.
+    """
+
+    __tablename__ = "svc_push_subscriptions"
+
+    __table_args__ = (
+        UniqueConstraint("endpoint", name="uq_svc_push_subscriptions_endpoint"),
+        CheckConstraint("length(username) BETWEEN 1 AND 150", name="username_length"),
+        CheckConstraint("length(role) BETWEEN 1 AND 50", name="role_length"),
+        CheckConstraint("length(endpoint) BETWEEN 1 AND 512", name="endpoint_length"),
+        CheckConstraint("length(p256dh) BETWEEN 1 AND 128", name="p256dh_length"),
+        CheckConstraint("length(auth) BETWEEN 1 AND 64", name="auth_length"),
+        CheckConstraint("length(user_agent) <= 200", name="user_agent_length"),
+        Index("ix_svc_push_subscriptions_username_created_at", "username", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+
+    username: Mapped[str] = mapped_column(Text, nullable=False)
+    role: Mapped[str] = mapped_column(Text, nullable=False)
+    endpoint: Mapped[str] = mapped_column(Text, nullable=False)
+    p256dh: Mapped[str] = mapped_column(Text, nullable=False)
+    auth: Mapped[str] = mapped_column(Text, nullable=False)
+    user_agent: Mapped[str] = mapped_column(Text, nullable=False, default="", server_default=text("''"))
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utcnow, server_default=func.now()
+    )
+
+    #: When a push service last accepted a message for this subscription; NULL until the first one.
+    last_success_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    def __repr__(self) -> str:
+        return f"PushSubscription(user={self.username})"

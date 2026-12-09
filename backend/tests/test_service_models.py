@@ -28,6 +28,8 @@ SVC_TABLES = {
     "svc_parts",
     "svc_ticket_parts",
     "svc_branding",
+    # Added by migration 0017.
+    "svc_push_subscriptions",
 }
 
 #: The tables of the Hours application before this feature; the set `main` registers.
@@ -62,13 +64,13 @@ def _non_svc_tables() -> list[Table]:
     return [table for name, table in Base.metadata.tables.items() if not name.startswith("svc_")]
 
 
-def test_exactly_the_eleven_svc_tables_are_registered():
+def test_exactly_the_twelve_svc_tables_are_registered():
     assert {table.name for table in _svc_tables()} == SVC_TABLES
-    assert len(SVC_TABLES) == 11
+    assert len(SVC_TABLES) == 12
 
 
 def test_every_table_added_by_the_feature_starts_with_svc():
-    """The only tables beyond the Hours set are the eleven `svc_` ones."""
+    """The only tables beyond the Hours set are the twelve `svc_` ones."""
     extra = set(Base.metadata.tables) - HOURS_TABLES
     assert extra == SVC_TABLES
 
@@ -209,6 +211,32 @@ def test_the_0013_tables_carry_the_names_and_bounds_the_design_fixes():
         column = metadata.tables[table].columns["locality_id"]
         assert column.nullable is True and column.server_default is None
         assert {i.name for i in metadata.tables[table].indexes} >= {f"ix_{table}_locality_id"}
+
+
+def test_the_push_subscription_table_has_the_designed_shape():
+    """Task 30.32: unique endpoint, a length check on every text column, one index for the per-user limit."""
+    table = Base.metadata.tables["svc_push_subscriptions"]
+    assert [c.name for c in table.columns] == [
+        "id",
+        "username",
+        "role",
+        "endpoint",
+        "p256dh",
+        "auth",
+        "user_agent",
+        "created_at",
+        "last_success_at",
+    ]
+    assert {c.name for c in table.columns if c.nullable} == {"last_success_at"}
+    assert {c.name for c in table.constraints if c.__class__.__name__ == "UniqueConstraint"} == {
+        "uq_svc_push_subscriptions_endpoint"
+    }
+    assert {c.name for c in table.constraints if isinstance(c, CheckConstraint)} == {
+        f"ck_svc_push_subscriptions_{name}_length"
+        for name in ("username", "role", "endpoint", "p256dh", "auth", "user_agent")
+    }
+    assert {i.name for i in table.indexes} == {"ix_svc_push_subscriptions_username_created_at"}
+    assert not table.foreign_keys
 
 
 def test_create_all_on_sqlite_creates_every_svc_table():

@@ -52,6 +52,8 @@ EXPECTED_TABLES = {
     "svc_parts",
     "svc_ticket_parts",
     "svc_branding",
+    # Added by migration 0017 (browser push subscriptions of staff).
+    "svc_push_subscriptions",
 }
 
 
